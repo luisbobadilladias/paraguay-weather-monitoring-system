@@ -1,0 +1,30 @@
+{
+ "_comment": "Synthetic storm outflow crossing Asunción from the SW. One frame per 10-min feed update; values in feed units (wind m/s, QNH hPa, precipitation mm per 10 min). CMN (8 km) gets the gust front at 20:20Z, the airport (7 km NE) 10 min later via a wind spike (pressure barely moves), UNA San Lorenzo stays quiet.",
+ "stations": ["0000086217", "0000086218", "0000086216"],
+ "frames": [
+  {"utc": "2026-12-08T20:00:00+0000", "obs": {
+   "0000086217": {"t": 34.0, "qnh": 1004.0, "wind": 3.0, "rain": 0},
+   "0000086218": {"t": 34.6, "qnh": 1003.8, "wind": 2.0, "rain": 0},
+   "0000086216": {"t": 33.9, "qnh": 1004.2, "wind": 2.5, "rain": 0}}},
+  {"utc": "2026-12-08T20:10:00+0000", "obs": {
+   "0000086217": {"t": 33.8, "qnh": 1004.1, "wind": 3.5, "rain": 0},
+   "0000086218": {"t": 34.5, "qnh": 1003.9, "wind": 2.0, "rain": 0},
+   "0000086216": {"t": 33.7, "qnh": 1004.2, "wind": 3.0, "rain": 0}}},
+  {"utc": "2026-12-08T20:20:00+0000", "obs": {
+   "0000086217": {"t": 28.1, "qnh": 1006.3, "wind": 15.0, "rain": 0.4},
+   "0000086218": {"t": 34.5, "qnh": 1004.0, "wind": 2.0, "rain": 0},
+   "0000086216": {"t": 33.5, "qnh": 1004.3, "wind": 3.0, "rain": 0}}},
+  {"utc": "2026-12-08T20:30:00+0000", "obs": {
+   "0000086217": {"t": 24.5, "qnh": 1006.8, "wind": 9.0, "rain": 4.2},
+   "0000086218": {"t": 29.9, "qnh": 1005.0, "wind": 11.0, "rain": 0.2},
+   "0000086216": {"t": 33.2, "qnh": 1004.4, "wind": 3.5, "rain": 0}}},
+  {"utc": "2026-12-08T20:40:00+0000", "obs": {
+   "0000086217": {"t": 23.9, "qnh": 1006.5, "wind": 5.0, "rain": 7.5},
+   "0000086218": {"t": 25.0, "qnh": 1005.6, "wind": 8.0, "rain": 2.0},
+   "0000086216": {"t": 32.8, "qnh": 1004.6, "wind": "Calmo", "rain": 0}}},
+  {"utc": "2026-12-08T20:50:00+0000", "obs": {
+   "0000086217": {"t": 23.5, "qnh": 1006.0, "wind": 3.0, "rain": 1.0},
+   "0000086218": {"t": 24.2, "qnh": 1005.4, "wind": 4.0, "rain": 0.8},
+   "0000086216": {"t": 32.5, "qnh": 1004.5, "wind": 2.0, "rain": 0}}}
+ ]
+}

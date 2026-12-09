@@ -9,6 +9,7 @@ and, when a threshold is crossed, sends a macOS notification and a push to your 
 | Hours ahead | `RISK` "Riesgo de tormenta hoy" | Open-Meteo forecast | any hour in the next 6 h with gusts ≥ 60 km/h, **or** CAPE ≥ 1500 J/kg with WMO code ≥ 95, **or** precip ≥ 20 mm/h. Severe on hail codes (96/99) or gusts ≥ 90 km/h |
 | 0–60 min | `APPROACHING` "Tormenta a 35 km al O, acercándose — 42 rayos en 10 min" | GOES-19 GLM lightning | ≥ 5 flashes within 50 km in the last 10 min **and** (count rising **or** nearest flash ≥ 5 km closer than the previous 10 min). Severe if any flash is ≤ 20 km away, or if ≥ 3 flashes are ≤ 20 km away even with no trend (storm parked overhead) |
 | Now | `NOW` "Tiempo severo ahora" | METAR SGAS | TS, +RA, GS, or gust ≥ 40 kt → warning. GR, SQ, or gust ≥ 50 kt → severe. VCTS only → info |
+| Now | `NOW` "EMAs DMH: …" | DMH automatic stations within 25 km | gust front (temperature drop ≥ 4 °C within 15 min **plus** QNH jump ≥ 1.5 hPa **or** a wind spike), sustained wind ≥ 50 km/h (severe ≥ 70), rain rate ≥ 20 mm/h (severe ≥ 40, raudales risk). If 2 or more stations trigger within 15 min, severity goes up one level |
 | Official | `OFFICIAL` "DMH: aviso / boletín" | meteorologia.gov.py (scrape, off by default) | a new aviso/boletín whose text mentions Central, Asunción, or the whole country |
 
 **Notification policy**
@@ -16,6 +17,7 @@ and, when a threshold is crossed, sends a macOS notification and a push to your 
 - An "all clear" goes out once `APPROACHING`/`NOW` has been gone for 30 min. A storm that's still inside the 50 km ring, even if it isn't moving closer, counts as "not gone".
 - During quiet hours, only severe alerts go through.
 - After 3 failed runs in a row, a source triggers a single low-priority "source X down" push.
+- When several sources raise the same alert type in one run (METAR and the EMAs both raise `NOW`), they're merged into one notification at the highest severity.
 
 ## Setup
 
@@ -50,6 +52,16 @@ uv run weatheralert install --print            # preview the plist first
 uv run weatheralert install
 ```
 
+**Menu-bar app (optional).** This is a read-only viewer for the same state. The icon shows the current level: 🌤 calm, ⚡ warning, ⛈️ severe, a `!` suffix when a source is failing, and 💤 when the agent hasn't run for 15 min. Its menu lists current alerts, problems, each source's reading, nearby DMH stations, and the last 10 alerts, plus **Verificar ahora**, **Enviar notificación de prueba**, **Abrir log** and **Abrir configuración**.
+
+```bash
+uv sync --extra menubar                       # adds rumps (PyObjC)
+uv run weatheralert menubar                   # try it in the foreground
+uv run weatheralert install --menubar         # poller + menu bar, both start at login
+```
+
+Polling stays in the launchd job, so alerts keep working if you quit the menu-bar app. The menu-bar agent restarts after a crash but not after **Salir**. If you use a menu-bar manager (Bartender, Ice, …), the new icon may start out hidden there.
+
 The first time a notification is shown, macOS may ask you to allow notifications for
 `terminal-notifier` (or "Script Editor" if osascript is used). Enable them in
 **System Settings → Notifications**.
@@ -62,7 +74,8 @@ The first time a notification is shown, macOS may ask you to allow notifications
 | `status` | Last run, current reading per source, failures in a row, cooldown state, last 10 alerts, launchd status |
 | `test-notify [--severity severe] [--dry-run]` | Sends a test notification through every enabled backend |
 | `replay 2026-12-08T16:00 --minutes 180 --step 5` | Runs the GLM rule over a past period of archived GOES-19 data. It simulates the 5-min schedule, including cooldowns, and prints a table. Times are local unless they carry an offset or `Z` |
-| `install [--interval 300] [--print]` / `uninstall` | Manage the launchd agent |
+| `install [--interval 300] [--menubar] [--print]` / `uninstall` | Manage the launchd agents (poller, optional menu bar). `uninstall` removes both |
+| `menubar` | Run the menu-bar viewer in the foreground (needs `--extra menubar`) |
 | `init-config [--force]` | Copy the sample config into place |
 
 Config lookup order: `--config` → `$WEATHERALERT_CONFIG` → `~/Library/Application Support/weatheralert/config.toml` → built-in defaults.
@@ -72,6 +85,7 @@ Config lookup order: `--config` → `$WEATHERALERT_CONFIG` → `~/Library/Applic
 | Path | Contents |
 |---|---|
 | `~/Library/Application Support/weatheralert/config.toml` | your config |
+| `~/Library/Application Support/weatheralert/weatheralert.sqlite` | DMH EMA time series: one row per station and observation time, kept 48 h (`ema_obs`, `ema_station`) |
 | `~/Library/Application Support/weatheralert/state.json` | last GLM file processed, cached nearby flashes (≤ 100 km, last ~25 min), cooldowns, source health, last 50 alerts |
 | `~/Library/Logs/weatheralert/weatheralert.log` | app log (rotated, 5 × 1 MB) |
 | `~/Library/Logs/weatheralert/launchd.{out,err}.log` | raw stdout/stderr from launchd |
@@ -85,11 +99,14 @@ src/weatheralert/
                         haversine distance/bearing from home, rolling 10-min windows in 20/50/100 km rings
   sources/metar.py      aviationweather.gov /api/data/metar?ids=SGAS&format=json + present-weather parser
   sources/dmh.py        best-effort scrape of /avisos/ and /boletin-especial/
+  sources/dmh_emas.py   DMH automatic stations (emas/data.json): selected by distance, stored in SQLite
+  obsdb.py              SQLite time series (dedupe on station + obs time, 48 h retention)
   rules.py              pure functions: reading -> Evaluation(active, Alert | None), Spanish messages
   dispatch.py           cooldown, escalation, all-clear, quiet hours (pure, unit-tested)
   notify.py             terminal-notifier / osascript, ntfy (JSON publish, UTF-8 safe), Pushover
   state.py              JSON state with atomic writes
-  runner.py             one cycle: every source isolated in its own try/except
+  runner.py             one cycle: sources run in parallel daemon threads with a 90 s deadline
+  views.py, menubar.py  read-only view model + rumps menu-bar app
   replay.py, launchd.py, cli.py
 ```
 
@@ -97,6 +114,18 @@ src/weatheralert/
 - **GLM quality flags.** All flashes are used by default. Flags 1/3/5 mean "degraded" because the flash had too many events, lasted too long, or arrived out of order. Those are typically *big* flashes in intense storms. In the 8 Dec 2026 replay, filtering to flag 0 cut a cell 3 km north of the city from 13 to 3 flashes, below the threshold. Set `good_quality_only = true` to filter anyway.
 - **Stale data is treated as an error.** A METAR older than 90 min, or GLM data older than 10 min, counts as a source failure, so a blind horizon eventually produces a "source down" push.
 - **Retries.** Each HTTP source retries once on 5xx or network errors before counting a failure.
+- **Parallel sources with a deadline.** One unreachable host can't stall the cycle. On 9 Dec 2026 meteorologia.gov.py alternated between connection resets, TLS timeouts and DNS lookups that never answered; run one after another, the sources took ~3 min per cycle. They now run in parallel with a 5 s connect timeout (`http_connect_timeout_s`) and a run deadline (`run_deadline_s = 90`). Daemon threads are used because a hung `getaddrinfo` ignores HTTP timeouts.
+
+### DMH automatic stations (EMAs)
+
+These facts were checked against the live feed (Dec 2026). Several differ from what you might assume:
+
+- **`precipitacion` is the amount for the 10-min interval** ending at the observation time, not a running total. DMH's own daily totals (`/precipitacion-automatica/data.php`) are sums of these 10-min values. Verified on 9 Dec 2026: at 12:00Z, Aeropuerto Carmelo Peral showed `5.1` while its daily total was 59.3 mm (rain 10:00–12:00Z); Fac. Ingeniería Agronómica showed `0.18` against 1.9 mm. Rain rate is computed as `max(10-min amount × 6, sum of the last 60 min)`. The first term catches short bursts; the second catches sustained rain that never peaks in a single 10-min slot.
+- **Wind is in m/s** and is converted to km/h. `valor` can be the string `"Calmo"`, which is read as 0. There is no gust field.
+- **QNH/QFE have an empty unit**; the values are hPa and are sanity-checked to 500–1100.
+- **`tiene_datos` is `"si"`/`"no"`**, not a boolean.
+- **Observations are on a 10-min grid but arrive late.** The feed is regenerated every ~3 min, but nearby stations are often 20–60 min behind, and some are dead: Fecoprod, 0.6 km from the default home point, last reported in January 2025. Only the *latest* observation per station is published, so a late batch can skip intermediate readings. The SQLite series only contains what was observed while polling.
+- Stations are picked by distance (`radius_km`), and each run logs which ones were used and why the others were skipped. `max_age_minutes` defaults to 45 because nearby stations usually report 20–60 min late. If none within the radius has an observation newer than that, the run counts as a source failure, which feeds the "source down" push.
 
 ## Calibrating with `replay`
 

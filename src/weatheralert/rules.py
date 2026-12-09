@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
 from weatheralert.config import Config
 from weatheralert.geo import compass_es
 from weatheralert.models import Alert, AlertType, Evaluation, Severity
+from weatheralert.obsdb import Observation, StationMeta
 from weatheralert.sources.dmh import DmhReading
+from weatheralert.sources.dmh_emas import EmasReading
 from weatheralert.sources.glm import GlmReading, WindowStats
 from weatheralert.sources.metar import KT_TO_KMH, MetarReading
 from weatheralert.sources.openmeteo import ForecastHour, ForecastReading
@@ -180,6 +186,137 @@ def evaluate_metar(reading: MetarReading, cfg: Config) -> Evaluation:
             title="⛈️ Tiempo severo ahora",
             message=f"{reading.station} {reading.obs_time:%H:%M}Z: {text[:1].upper()}{text[1:]}",
             data={"raw": reading.raw, "flags": flags},
+        ),
+    )
+
+
+# --------------------------------------------------------------------------- NOW (DMH EMAs)
+
+
+@dataclass(frozen=True)
+class StationEvent:
+    station: StationMeta
+    obs_time: datetime
+    kind: str  # "gust_front" | "wind" | "rain"
+    severity: Severity
+    text: str
+
+
+def station_events(
+    meta: StationMeta, series: Sequence[Observation], cfg: Config, since: datetime
+) -> list[StationEvent]:
+    """Evaluate every observation at/after `since` against the station's own recent history."""
+    e = cfg.emas
+    events: list[StationEvent] = []
+    for i, o in enumerate(series):
+        if o.obs_time < since:
+            continue
+
+        def ev(kind: str, sev: Severity, text: str) -> None:
+            events.append(StationEvent(meta, o.obs_time, kind, sev, text))
+
+        # Gust front: sharp cooling plus a pressure jump or a wind spike, within the window.
+        start = o.obs_time - timedelta(minutes=e.gust_front_window_minutes)
+        prev = [p for p in series[:i] if p.obs_time >= start]
+        warm = [p for p in prev if p.temp_c is not None]
+        if o.temp_c is not None and warm:
+            peak = max(warm, key=lambda p: p.temp_c)  # type: ignore[arg-type,return-value]
+            drop = peak.temp_c - o.temp_c  # type: ignore[operator]
+            if drop >= e.temp_drop_c:
+                qnhs = [p.qnh_hpa for p in prev if p.qnh_hpa is not None]
+                jump = o.qnh_hpa - min(qnhs) if o.qnh_hpa is not None and qnhs else None
+                winds = [p.wind_kmh for p in prev if p.wind_kmh is not None]
+                calm = min(winds) if winds else None
+                pressure_hit = jump is not None and jump >= e.qnh_jump_hpa
+                wind_hit = (
+                    calm is not None
+                    and o.wind_kmh is not None
+                    and o.wind_kmh >= e.wind_spike_min_kmh
+                    and o.wind_kmh - calm >= e.wind_spike_rise_kmh
+                )
+                if pressure_hit or wind_hit:
+                    parts = [f"−{drop:.1f} °C"]
+                    if pressure_hit:
+                        parts.append(f"+{jump:.1f} hPa")
+                    if wind_hit:
+                        parts.append(f"viento {calm:.0f}→{o.wind_kmh:.0f} km/h")
+                    mins = (o.obs_time - peak.obs_time).total_seconds() / 60
+                    ev("gust_front", Severity.WARNING, f"frente de ráfagas ({', '.join(parts)} en {mins:.0f} min)")
+
+        # Sustained wind (no gust field in this feed).
+        if o.wind_kmh is not None and o.wind_kmh >= e.sustained_wind_kmh:
+            sev = Severity.SEVERE if o.wind_kmh >= e.severe_wind_kmh else Severity.WARNING
+            ev("wind", sev, f"viento sostenido {o.wind_kmh:.0f} km/h")
+
+        # Rain rate from 10-min amounts: max(last 10 min × 6, total of the last 60 min).
+        if o.precip_mm is not None:
+            hour_start = o.obs_time - timedelta(minutes=60)
+            mm60 = sum(p.precip_mm for p in series[: i + 1] if p.obs_time > hour_start and p.precip_mm is not None)
+            rate10 = o.precip_mm * 6
+            rate = max(rate10, mm60)
+            if rate >= e.rain_rate_mm_h:
+                sev = Severity.SEVERE if rate >= e.severe_rain_rate_mm_h else Severity.WARNING
+                label = "lluvia torrencial, riesgo de raudales" if sev == Severity.SEVERE else "lluvia intensa"
+                ev("rain", sev, f"{label} ({o.precip_mm:.1f} mm en 10 min ≈ {rate10:.0f} mm/h; {mm60:.0f} mm en 1 h)")
+    return events
+
+
+def max_stations_within(events: Sequence[StationEvent], window: timedelta) -> int:
+    """Largest number of distinct stations with events inside any window of this length."""
+    best = 0
+    for anchor in events:
+        codes = {
+            x.station.code for x in events if anchor.obs_time <= x.obs_time <= anchor.obs_time + window
+        }
+        best = max(best, len(codes))
+    return best
+
+
+def evaluate_emas(reading: EmasReading, cfg: Config, now: datetime) -> Evaluation:
+    e = cfg.emas
+    since = now - timedelta(minutes=e.max_age_minutes)
+    events: list[StationEvent] = []
+    for st in reading.fresh:
+        events += station_events(st.meta, reading.series.get(st.meta.code, []), cfg, since)
+    if not events:
+        return Evaluation(key=AlertType.NOW, active=False)
+
+    severity = max(x.severity for x in events)
+    n_stations = max_stations_within(events, timedelta(minutes=e.multi_station_window_minutes))
+    multi = n_stations >= e.multi_station_count
+    if multi:
+        severity = Severity(min(Severity.SEVERE, severity + 1))
+
+    # One clause per station: its worst observation (latest on ties), all signals at that time.
+    clauses = []
+    by_station: dict[str, list[StationEvent]] = {}
+    for x in events:
+        by_station.setdefault(x.station.code, []).append(x)
+    ranked = sorted(
+        by_station.values(),
+        key=lambda xs: (-max(x.severity for x in xs), xs[0].station.dist_km),
+    )
+    for xs in ranked:
+        worst = max(xs, key=lambda x: (x.severity, x.obs_time))
+        same_time = [x.text for x in xs if x.obs_time == worst.obs_time]
+        st = worst.station
+        clauses.append(f"{st.short_name} ({st.dist_km:.0f} km) {worst.obs_time:%H:%M}Z: " + "; ".join(same_time))
+    prefix = f"{n_stations} estaciones a la vez — " if multi else ""
+    return Evaluation(
+        key=AlertType.NOW,
+        active=True,
+        alert=Alert(
+            key=AlertType.NOW,
+            severity=severity,
+            title="⛈️ Tiempo severo ahora",
+            message="EMAs DMH: " + prefix + " · ".join(clauses),
+            data={
+                "events": [
+                    {"station": x.station.code, "t": x.obs_time.isoformat(), "kind": x.kind, "severity": x.severity.label}
+                    for x in events
+                ],
+                "multi_station": n_stations,
+            },
         ),
     )
 

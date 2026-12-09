@@ -106,7 +106,7 @@ def test_source_down_after_three_failures_and_isolation(cfg: Config, monkeypatch
             sent.append(alert)
             return ["fake"]
 
-    def fake_sources(cfg, client, state, now):
+    def fake_sources(cfg, client, state, now, db=None):
         def boom():
             raise ConnectionError("S3 unreachable")
 
@@ -148,3 +148,61 @@ def test_failed_delivery_is_retried(cfg: Config) -> None:
 def test_source_down_alert_shape() -> None:
     a = rules.source_down_alert("dmh", 3, "x" * 500)
     assert a.dedupe_id == "down" and len(a.message) < 220
+
+
+def test_shared_key_all_clear_when_one_owner_still_reports(cfg: Config, monkeypatch) -> None:
+    """NOW is owned by METAR and EMAs: a dead METAR must not block the EMAs' all-clear."""
+    sent: list[Alert] = []
+    phase = {"storm": True}
+
+    class FakeNotifier:
+        def __init__(self, *a, **k) -> None: ...
+        def backends(self) -> list:
+            return [("fake", None)]
+        def send(self, alert: Alert) -> list[str]:
+            sent.append(alert)
+            return ["fake"]
+
+    class R:
+        def summary(self) -> str:
+            return "ok"
+
+    def fake_sources(cfg, client, state, now, db=None):
+        def metar_down():
+            raise RuntimeError("latest SGAS METAR is 700 min old")
+
+        def emas():
+            alert = Alert(AlertType.NOW, Severity.WARNING, "t", "EMAs") if phase["storm"] else None
+            return R(), [Evaluation(AlertType.NOW, phase["storm"], alert)]
+
+        return [("metar", True, {AlertType.NOW}, metar_down), ("emas", True, {AlertType.NOW}, emas)]
+
+    monkeypatch.setattr(runner, "_sources", fake_sources)
+    monkeypatch.setattr(runner, "Notifier", FakeNotifier)
+    runner.run_once(cfg, now=T)
+    phase["storm"] = False
+    runner.run_once(cfg, now=T + timedelta(minutes=35))
+    assert [a.key for a in sent] == [AlertType.NOW, f"{AlertType.NOW}:CLEAR"]
+
+
+def test_run_parallel_deadline_isolates_a_hung_source() -> None:
+    import threading
+    import time as _time
+
+    release = threading.Event()
+
+    def hung():
+        release.wait(10)  # e.g. a DNS lookup that never answers
+        return "late"
+
+    def boom():
+        raise ConnectionError("reset by peer")
+
+    t0 = _time.monotonic()
+    out = runner.run_parallel([("dmh", hung), ("glm", lambda: "ok"), ("metar", boom)], deadline_s=0.3)
+    elapsed = _time.monotonic() - t0
+    release.set()
+    assert elapsed < 1.0
+    assert out["glm"][0] == "ok" and out["glm"][1] is None
+    assert isinstance(out["metar"][1], ConnectionError)
+    assert isinstance(out["dmh"][1], TimeoutError) and "0s" in str(out["dmh"][1])

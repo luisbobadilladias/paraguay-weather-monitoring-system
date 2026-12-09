@@ -105,6 +105,7 @@ def status(config: ConfigOpt = None) -> None:
     typer.echo(f"config : {cfg.source_path or 'built-in defaults'}")
     typer.echo(f"state  : {cfg.state_path}")
     typer.echo(f"launchd: {'loaded' if launchd.is_loaded() else 'not loaded'} ({launchd.PLIST_PATH})")
+    typer.echo(f"menubar: {'loaded' if launchd.is_loaded(launchd.MENUBAR_LABEL) else 'not loaded'}")
     typer.echo(f"macOS  : {'terminal-notifier' if _which('terminal-notifier') else 'osascript (install terminal-notifier for sound/grouping)'}")
     typer.echo(f"phone  : ntfy={'topic set' if cfg.notify.ntfy.topic else 'off'}, pushover={'on' if cfg.notify.pushover.enabled else 'off'}")
     if not lr:
@@ -116,6 +117,7 @@ def status(config: ConfigOpt = None) -> None:
         fails = f" (failures in a row: {health.consecutive_failures})" if health and health.consecutive_failures else ""
         line = s["summary"] if s["ok"] else f"ERROR {s['error']}"
         typer.echo(f"  {name:<9} {line}{fails}")
+    _print_stations(cfg)
     if state.alerts:
         typer.echo("\nAlert state:")
         for key, st in sorted(state.alerts.items()):
@@ -133,6 +135,20 @@ def status(config: ConfigOpt = None) -> None:
         typer.echo(f"  {h['at'][:16]} [{h['severity']}] {h['title']} — {h['message']}{flag}")
     if not state.history:
         typer.echo("  (none)")
+
+
+def _print_stations(cfg: Config) -> None:
+    """Nearby DMH EMA readings from the SQLite time series."""
+    from weatheralert.views import station_rows
+
+    rows = station_rows(cfg, datetime.now(UTC))
+    if not rows:
+        return
+    typer.echo(f"\nDMH EMAs within {cfg.emas.radius_km:g} km ({cfg.obs_db_path}):")
+    for r in rows:
+        when = f"{_local(cfg, r.obs_time)[11:16]} ({r.age_min:.0f} min)" if r.obs_time and r.age_min is not None else "--:--"
+        stale = "  [STALE]" if r.stale and r.obs_time else ""
+        typer.echo(f"  {r.name:<32} {r.dist_km:4.1f} km  {when:<16} {r.text}{stale}")
 
 
 @app.command("test-notify")
@@ -219,22 +235,46 @@ def init_config(
 def install(
     config: ConfigOpt = None,
     interval: Annotated[int, typer.Option(help="Seconds between runs.")] = 300,
-    print_only: Annotated[bool, typer.Option("--print", help="Only print the plist.")] = False,
+    print_only: Annotated[bool, typer.Option("--print", help="Only print the plist(s).")] = False,
+    menubar: Annotated[bool, typer.Option("--menubar", help="Also install the menu-bar app (starts at login).")] = False,
 ) -> None:
     """Write ~/Library/LaunchAgents/com.luis.weatheralert.plist and load it."""
     cfg_path = (config or DEFAULT_CONFIG_PATH).expanduser().resolve()
     if print_only:
         typer.echo(launchd.render(cfg_path, interval).decode())
+        if menubar:
+            typer.echo(launchd.render_menubar(cfg_path).decode())
         return
+    if menubar:
+        try:
+            import rumps  # noqa: F401
+        except ImportError:
+            typer.echo("menu-bar extra not installed: run `uv sync --extra menubar` first")
+            raise typer.Exit(1) from None
     if not cfg_path.exists():
         typer.echo(f"{cfg_path} not found. Run `weatheralert init-config` first (or pass --config).")
         raise typer.Exit(1)
     launchd.install(cfg_path, interval)
     typer.echo(f"installed and loaded {launchd.PLIST_PATH} (every {interval}s); logs in {LOG_DIR}")
+    if menubar:
+        launchd.install_menubar(cfg_path)
+        typer.echo(f"installed and loaded {launchd.MENUBAR_PLIST_PATH} (menu-bar app)")
 
 
 @app.command()
 def uninstall() -> None:
-    """Unload the launchd agent and delete its plist."""
-    existed = launchd.uninstall()
-    typer.echo(f"removed {launchd.PLIST_PATH}" if existed else "agent was not installed")
+    """Unload the launchd agents (poller and menu bar) and delete their plists."""
+    removed = launchd.uninstall()
+    typer.echo("\n".join(f"removed {p}" for p in removed) or "no agent was installed")
+
+
+@app.command()
+def menubar(config: ConfigOpt = None) -> None:
+    """Menu-bar viewer: current level, sources, nearby stations, recent alerts (needs --extra menubar)."""
+    _setup_logging()
+    try:
+        from weatheralert import menubar as mb
+    except ImportError:
+        typer.echo("menu-bar extra not installed: run `uv sync --extra menubar`")
+        raise typer.Exit(1) from None
+    mb.run(config)

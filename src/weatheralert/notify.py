@@ -78,8 +78,16 @@ class Notifier:
             ]
             if sound:
                 cmd += ["-sound", sound]
-            subprocess.run(cmd, check=True, capture_output=True, timeout=15)
-            return
+            res = subprocess.run(cmd, capture_output=True, text=True, timeout=15)
+            if res.returncode == 0:
+                return
+            # e.g. exit 3 "Notifications are not allowed for this application" until the user
+            # enables terminal-notifier in System Settings > Notifications. Don't go silent.
+            log.warning(
+                "terminal-notifier failed (exit %d: %s); falling back to osascript",
+                res.returncode,
+                (res.stderr or res.stdout).strip()[:200],
+            )
         # Fallback: pass text as argv so quotes in the message can't break the script.
         script = [
             "on run argv",

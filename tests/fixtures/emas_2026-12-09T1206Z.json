@@ -1,0 +1,634 @@
+{
+ "actualizado": {
+  "utc": "2026-12-09T12:06:02+0000",
+  "local": "2026-12-09T09:06:02-0300"
+ },
+ "estados": {
+  "actualizado": {
+   "name": "Actualizado",
+   "min_value": 0,
+   "max_value": 2,
+   "color": "#32c914"
+  },
+  "retraso_normal": {
+   "name": "Retraso Normal",
+   "min_value": 3,
+   "max_value": 72,
+   "color": "#fcf526"
+  },
+  "retraso_persistente": {
+   "name": "Retraso Persistente",
+   "min_value": 73,
+   "max_value": 240,
+   "color": "#fc5426"
+  },
+  "retraso_correctivo": {
+   "name": "Retraso Correctivo",
+   "min_value": 241,
+   "max_value": 720,
+   "color": "#9e1102"
+  },
+  "inactivo": {
+   "name": "Inactivo",
+   "min_value": 721,
+   "max_value": null,
+   "color": "#6d706d"
+  }
+ },
+ "estaciones": {
+  "0000086171": {
+   "metadatos": {
+    "id": 17,
+    "codigo": "0000086171",
+    "codigo_omm": "86171",
+    "nombre": "Establecimiento Pariri",
+    "ciudad": "José Falcón",
+    "departamento": "Presidente Hayes",
+    "estado": "activo",
+    "altura": 65,
+    "latitud": -25.170016,
+    "longitud": -57.718587,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 1,
+    "red": "Dirección de Meteorología e Hidrología",
+    "estado_transmision": {
+     "estado": null,
+     "intervalo_en_segundos": null,
+     "etiqueta": null,
+     "minimo": null,
+     "maximo": null,
+     "color": null
+    }
+   },
+   "tiene_datos": "si",
+   "ultima_observacion": {
+    "fecha": {
+     "utc": "2025-11-23T13:50:00+0000",
+     "local": "2025-11-23T10:50:00-0300"
+    },
+    "temperatura_aire": {
+     "valor": 26.3,
+     "unidad_medida": "°C"
+    },
+    "humedad_relativa": {
+     "valor": 50,
+     "unidad_medida": "%"
+    },
+    "presion_qfe": {
+     "valor": 1008.8,
+     "unidad_medida": ""
+    },
+    "presion_qnh": {
+     "valor": null,
+     "unidad_medida": ""
+    },
+    "precipitacion": {
+     "valor": 0,
+     "unidad_medida": "mm"
+    },
+    "direccion_viento": {
+     "valor": 224,
+     "texto": "SW",
+     "unidad_medida": "°"
+    },
+    "velocidad_viento": {
+     "valor": 0,
+     "unidad_medida": "m/s"
+    },
+    "indice_uv": {
+     "valor": null,
+     "unidad_medida": ""
+    },
+    "radiacion": {
+     "valor": 956,
+     "unidad_medida": ""
+    }
+   }
+  },
+  "0000086209": {
+   "metadatos": {
+    "id": 26,
+    "codigo": "0000086209",
+    "codigo_omm": "86209",
+    "nombre": "UCA - Facultad de Ciencias y Tecnología Campus Sta. Librada - Asunción",
+    "ciudad": "Asunción",
+    "departamento": "Central",
+    "estado": "activo",
+    "altura": 79,
+    "latitud": -25.324221,
+    "longitud": -57.638974,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 1,
+    "red": "Dirección de Meteorología e Hidrología",
+    "estado_transmision": {
+     "estado": "retraso_normal",
+     "intervalo_en_segundos": 32400,
+     "etiqueta": "Retraso Normal",
+     "minimo": 3,
+     "maximo": 72,
+     "color": "#fcf526"
+    }
+   },
+   "tiene_datos": "si",
+   "ultima_observacion": {
+    "fecha": {
+     "utc": "2026-12-09T02:30:00+0000",
+     "local": "2026-12-08T23:30:00-0300"
+    },
+    "temperatura_aire": {
+     "valor": 24.28,
+     "unidad_medida": "°C"
+    },
+    "humedad_relativa": {
+     "valor": 79,
+     "unidad_medida": "%"
+    },
+    "presion_qfe": {
+     "valor": 997.49,
+     "unidad_medida": ""
+    },
+    "presion_qnh": {
+     "valor": 1000.2,
+     "unidad_medida": ""
+    },
+    "precipitacion": {
+     "valor": 0,
+     "unidad_medida": "mm"
+    },
+    "direccion_viento": {
+     "valor": 248,
+     "texto": "WSW",
+     "unidad_medida": "°"
+    },
+    "velocidad_viento": {
+     "valor": 0.45,
+     "unidad_medida": "m/s"
+    },
+    "indice_uv": {
+     "valor": 0,
+     "unidad_medida": ""
+    },
+    "radiacion": {
+     "valor": 0,
+     "unidad_medida": ""
+    }
+   }
+  },
+  "0000086216": {
+   "metadatos": {
+    "id": 162,
+    "codigo": "0000086216",
+    "codigo_omm": "86216",
+    "nombre": "UNA - Facultad de Ciencias Agrarias Campus San Lorenzo",
+    "ciudad": "San Lorenzo",
+    "departamento": "Central",
+    "estado": "activo",
+    "altura": 128,
+    "latitud": -25.336185,
+    "longitud": -57.517605,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 1,
+    "red": "Dirección de Meteorología e Hidrología",
+    "estado_transmision": {
+     "estado": "retraso_normal",
+     "intervalo_en_segundos": 21600,
+     "etiqueta": "Retraso Normal",
+     "minimo": 3,
+     "maximo": 72,
+     "color": "#fcf526"
+    }
+   },
+   "tiene_datos": "si",
+   "ultima_observacion": {
+    "fecha": {
+     "utc": "2026-12-09T05:10:00+0000",
+     "local": "2026-12-09T02:10:00-0300"
+    },
+    "temperatura_aire": {
+     "valor": 21.8,
+     "unidad_medida": "°C"
+    },
+    "humedad_relativa": {
+     "valor": 89,
+     "unidad_medida": "%"
+    },
+    "presion_qfe": {
+     "valor": 990.9,
+     "unidad_medida": ""
+    },
+    "presion_qnh": {
+     "valor": 1006.1,
+     "unidad_medida": "",
+     "message": "Presión QNH calculada"
+    },
+    "precipitacion": {
+     "valor": 0,
+     "unidad_medida": "mm"
+    },
+    "direccion_viento": {
+     "valor": 300,
+     "texto": "WNW",
+     "unidad_medida": "°"
+    },
+    "velocidad_viento": {
+     "valor": 0.8,
+     "unidad_medida": "m/s"
+    },
+    "indice_uv": {
+     "valor": null,
+     "unidad_medida": ""
+    },
+    "radiacion": {
+     "valor": 0.4,
+     "unidad_medida": ""
+    }
+   }
+  },
+  "0000086217": {
+   "metadatos": {
+    "id": 29,
+    "codigo": "0000086217",
+    "codigo_omm": "86217",
+    "nombre": "Centro Meteorológico Nacional",
+    "ciudad": "Asunción",
+    "departamento": "Central",
+    "estado": "activo",
+    "altura": 121,
+    "latitud": -25.2863361111,
+    "longitud": -57.6553166667,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 1,
+    "red": "Dirección de Meteorología e Hidrología",
+    "estado_transmision": {
+     "estado": "actualizado",
+     "intervalo_en_segundos": 0,
+     "etiqueta": "Actualizado",
+     "minimo": 0,
+     "maximo": 2,
+     "color": "#32c914"
+    }
+   },
+   "tiene_datos": "si",
+   "ultima_observacion": {
+    "fecha": {
+     "utc": "2026-12-09T11:40:00+0000",
+     "local": "2026-12-09T08:40:00-0300"
+    },
+    "temperatura_aire": {
+     "valor": 24.1,
+     "unidad_medida": "°C"
+    },
+    "humedad_relativa": {
+     "valor": 85,
+     "unidad_medida": "%"
+    },
+    "presion_qfe": {
+     "valor": 991.5,
+     "unidad_medida": ""
+    },
+    "presion_qnh": {
+     "valor": 1005.9,
+     "unidad_medida": "",
+     "message": "Presión QNH calculada"
+    },
+    "precipitacion": {
+     "valor": 0,
+     "unidad_medida": "mm"
+    },
+    "direccion_viento": {
+     "valor": 86,
+     "texto": "E",
+     "unidad_medida": "°"
+    },
+    "velocidad_viento": {
+     "valor": 3.1,
+     "unidad_medida": "m/s"
+    },
+    "indice_uv": {
+     "valor": null,
+     "unidad_medida": ""
+    },
+    "radiacion": {
+     "valor": null,
+     "unidad_medida": ""
+    }
+   }
+  },
+  "0000086218": {
+   "metadatos": {
+    "id": 30,
+    "codigo": "0000086218",
+    "codigo_omm": "86218",
+    "nombre": "Aeropuerto Internacional Silvio Pettirossi",
+    "ciudad": "Luque",
+    "departamento": "Central",
+    "estado": "activo",
+    "altura": 83,
+    "latitud": -25.2358222222,
+    "longitud": -57.514725,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 1,
+    "red": "Dirección de Meteorología e Hidrología",
+    "estado_transmision": {
+     "estado": "actualizado",
+     "intervalo_en_segundos": 3600,
+     "etiqueta": "Actualizado",
+     "minimo": 0,
+     "maximo": 2,
+     "color": "#32c914"
+    }
+   },
+   "tiene_datos": "si",
+   "ultima_observacion": {
+    "fecha": {
+     "utc": "2026-12-09T11:00:00+0000",
+     "local": "2026-12-09T08:00:00-0300"
+    },
+    "temperatura_aire": {
+     "valor": 23.5,
+     "unidad_medida": "°C"
+    },
+    "humedad_relativa": {
+     "valor": 84,
+     "unidad_medida": "%"
+    },
+    "presion_qfe": {
+     "valor": 996.4,
+     "unidad_medida": ""
+    },
+    "presion_qnh": {
+     "valor": 1006.3,
+     "unidad_medida": "",
+     "message": "Presión QNH calculada"
+    },
+    "precipitacion": {
+     "valor": 0,
+     "unidad_medida": "mm"
+    },
+    "direccion_viento": {
+     "valor": 75.83,
+     "texto": "ENE",
+     "unidad_medida": "°"
+    },
+    "velocidad_viento": {
+     "valor": 4.102,
+     "unidad_medida": "m/s"
+    },
+    "indice_uv": {
+     "valor": null,
+     "unidad_medida": ""
+    },
+    "radiacion": {
+     "valor": 7138,
+     "unidad_medida": ""
+    }
+   }
+  },
+  "0000086222": {
+   "metadatos": {
+    "id": 31,
+    "codigo": "0000086222",
+    "codigo_omm": "86222",
+    "nombre": "CNSB - San Bernardino",
+    "ciudad": "San Bernardino",
+    "departamento": "Cordillera",
+    "estado": "activo",
+    "altura": 63,
+    "latitud": -25.3127222222,
+    "longitud": -57.3001694444,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 1,
+    "red": "Dirección de Meteorología e Hidrología",
+    "estado_transmision": {
+     "estado": "actualizado",
+     "intervalo_en_segundos": 0,
+     "etiqueta": "Actualizado",
+     "minimo": 0,
+     "maximo": 2,
+     "color": "#32c914"
+    }
+   },
+   "tiene_datos": "si",
+   "ultima_observacion": {
+    "fecha": {
+     "utc": "2026-12-09T12:00:00+0000",
+     "local": "2026-12-09T09:00:00-0300"
+    },
+    "temperatura_aire": {
+     "valor": 24,
+     "unidad_medida": "°C"
+    },
+    "humedad_relativa": {
+     "valor": 85,
+     "unidad_medida": "%"
+    },
+    "presion_qfe": {
+     "valor": 994,
+     "unidad_medida": ""
+    },
+    "presion_qnh": {
+     "valor": 1001.5,
+     "unidad_medida": "",
+     "message": "Presión QNH calculada"
+    },
+    "precipitacion": {
+     "valor": 0,
+     "unidad_medida": "mm"
+    },
+    "direccion_viento": {
+     "valor": 42,
+     "texto": "NE",
+     "unidad_medida": "°"
+    },
+    "velocidad_viento": {
+     "valor": 4.9,
+     "unidad_medida": "m/s"
+    },
+    "indice_uv": {
+     "valor": 0,
+     "unidad_medida": ""
+    },
+    "radiacion": {
+     "valor": 297.4,
+     "unidad_medida": ""
+    }
+   }
+  },
+  "4000086218": {
+   "metadatos": {
+    "id": 131,
+    "codigo": "4000086218",
+    "codigo_omm": "4000086218",
+    "nombre": "Sede Central de Fecoprod",
+    "ciudad": "Asunción",
+    "departamento": "Central",
+    "estado": "activo",
+    "altura": 87,
+    "latitud": -25.262721,
+    "longitud": -57.581934,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 2,
+    "red": "Red de Colaboradores",
+    "estado_transmision": {
+     "estado": null,
+     "intervalo_en_segundos": null,
+     "etiqueta": null,
+     "minimo": null,
+     "maximo": null,
+     "color": null
+    }
+   },
+   "tiene_datos": "si",
+   "ultima_observacion": {
+    "fecha": {
+     "utc": "2025-01-30T11:50:00+0000",
+     "local": "2025-01-30T08:50:00-0300"
+    },
+    "temperatura_aire": {
+     "valor": 27.8,
+     "unidad_medida": "°C"
+    },
+    "humedad_relativa": {
+     "valor": 77,
+     "unidad_medida": "%"
+    },
+    "presion_qfe": {
+     "valor": 997.8,
+     "unidad_medida": ""
+    },
+    "presion_qnh": {
+     "valor": 1008.2,
+     "unidad_medida": "",
+     "message": "Presión QNH calculada"
+    },
+    "precipitacion": {
+     "valor": 0,
+     "unidad_medida": "mm"
+    },
+    "direccion_viento": {
+     "valor": 342,
+     "texto": "NNW",
+     "unidad_medida": "°"
+    },
+    "velocidad_viento": {
+     "valor": 0,
+     "unidad_medida": "m/s"
+    },
+    "indice_uv": {
+     "valor": null,
+     "unidad_medida": ""
+    },
+    "radiacion": {
+     "valor": 418,
+     "unidad_medida": ""
+    }
+   }
+  },
+  "0000086004": {
+   "metadatos": {
+    "id": 68,
+    "codigo": "0000086004",
+    "codigo_omm": "86004",
+    "nombre": "5ta. División de Infantería - Mayor Pablo Lagerenza",
+    "ciudad": "Bahía Negra",
+    "departamento": "Alto Paraguay",
+    "estado": "activo",
+    "altura": 200,
+    "latitud": -19.929635,
+    "longitud": -60.771441,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 1,
+    "red": "Dirección de Meteorología e Hidrología",
+    "estado_transmision": {
+     "estado": null,
+     "intervalo_en_segundos": null,
+     "etiqueta": null,
+     "minimo": null,
+     "maximo": null,
+     "color": null
+    }
+   },
+   "tiene_datos": "si",
+   "ultima_observacion": {
+    "fecha": {
+     "utc": "2026-03-29T03:30:00+0000",
+     "local": "2026-03-29T00:30:00-0300"
+    },
+    "temperatura_aire": {
+     "valor": 22,
+     "unidad_medida": "°C"
+    },
+    "humedad_relativa": {
+     "valor": 92,
+     "unidad_medida": "%"
+    },
+    "presion_qfe": {
+     "valor": 988,
+     "unidad_medida": ""
+    },
+    "presion_qnh": {
+     "valor": 1011.8,
+     "unidad_medida": "",
+     "message": "Presión QNH calculada"
+    },
+    "precipitacion": {
+     "valor": 0,
+     "unidad_medida": "mm"
+    },
+    "direccion_viento": {
+     "valor": 108,
+     "texto": "ESE",
+     "unidad_medida": "°"
+    },
+    "velocidad_viento": {
+     "valor": 0.4,
+     "unidad_medida": "m/s"
+    },
+    "indice_uv": {
+     "valor": null,
+     "unidad_medida": ""
+    },
+    "radiacion": {
+     "valor": 0,
+     "unidad_medida": ""
+    }
+   }
+  },
+  "0000086263": {
+   "metadatos": {
+    "id": 97,
+    "codigo": "0000086263",
+    "codigo_omm": "86263",
+    "nombre": "Municipalidad de 3 de Mayo",
+    "ciudad": "3 de Mayo",
+    "departamento": "Caazapá",
+    "estado": "activo",
+    "altura": 178,
+    "latitud": -26.481746,
+    "longitud": -56.095523,
+    "tipo_estacion_id": 1,
+    "tipo_estacion": "Meteorológica Automática",
+    "red_id": 1,
+    "red": "Dirección de Meteorología e Hidrología",
+    "estado_transmision": {
+     "estado": null,
+     "intervalo_en_segundos": null,
+     "etiqueta": null,
+     "minimo": null,
+     "maximo": null,
+     "color": null
+    }
+   },
+   "tiene_datos": "no",
+   "ultima_observacion": null
+  }
+ }
+}

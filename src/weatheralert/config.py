@@ -94,6 +94,32 @@ class DmhConfig:
 
 
 @dataclass
+class EmasConfig:
+    enabled: bool = True
+    url: str = "https://www.meteorologia.gov.py/emas/data.json"
+    radius_km: float = 25.0
+    max_age_minutes: int = 45  # skip stations whose latest observation is older (feed lags 20–60 min)
+    retention_hours: int = 48
+    db_path: Path | None = None  # default: weatheralert.sqlite next to the state file
+    history_minutes: int = 90  # how much stored history the rules look at
+    # Gust-front signature: temperature drop together with a pressure jump or a wind spike.
+    gust_front_window_minutes: int = 15
+    temp_drop_c: float = 4.0
+    qnh_jump_hpa: float = 1.5
+    wind_spike_rise_kmh: float = 20.0  # wind increase within the window...
+    wind_spike_min_kmh: float = 30.0  # ...reaching at least this
+    # Sustained wind (the feed has no gust field).
+    sustained_wind_kmh: float = 50.0
+    severe_wind_kmh: float = 70.0
+    # Rain rate = max(10-min amount × 6, last-60-min total).
+    rain_rate_mm_h: float = 20.0
+    severe_rain_rate_mm_h: float = 40.0  # raudales risk
+    # Raise severity one level when this many stations trigger within the window.
+    multi_station_count: int = 2
+    multi_station_window_minutes: int = 15
+
+
+@dataclass
 class AlertsConfig:
     cooldown_minutes: int = 60
     cooldown_overrides: dict[str, int] = field(default_factory=dict)  # e.g. {RISK = 180}
@@ -141,11 +167,19 @@ class Config:
     glm: GlmConfig = field(default_factory=GlmConfig)
     metar: MetarConfig = field(default_factory=MetarConfig)
     dmh: DmhConfig = field(default_factory=DmhConfig)
+    emas: EmasConfig = field(default_factory=EmasConfig)
     alerts: AlertsConfig = field(default_factory=AlertsConfig)
     notify: NotifyConfig = field(default_factory=NotifyConfig)
     state_path: Path = DEFAULT_STATE_PATH
-    http_timeout_s: float = 20.0
+    http_timeout_s: float = 20.0  # read/write
+    http_connect_timeout_s: float = 5.0
+    # Sources run in parallel; any still running after this counts as failed for this run.
+    run_deadline_s: float = 90.0
     source_path: Path | None = None  # where this config was loaded from
+
+    @property
+    def obs_db_path(self) -> Path:
+        return self.emas.db_path or self.state_path.with_name("weatheralert.sqlite")
 
 
 def _merge(obj: Any, data: dict[str, Any], where: str) -> None:
@@ -184,5 +218,8 @@ def load_config(path: Path | None = None) -> Config:
     with resolved.open("rb") as fh:
         data = tomllib.load(fh)
     _merge(cfg, data, "config")
+    # Optional paths default to None, so _merge can't infer their type.
+    db_path: Any = cfg.emas.db_path
+    cfg.emas.db_path = Path(db_path).expanduser() if db_path else None
     cfg.source_path = resolved
     return cfg

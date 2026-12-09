@@ -43,6 +43,27 @@ gust_kt = 40              # warning
 severe_gust_kt = 50       # severe (as are GR hail and SQ squall)
 max_age_minutes = 90      # ignore older observations
 
+# ---------------------------------------------------------------- NOW: DMH automatic stations (EMAs)
+[emas]
+enabled = true
+url = "https://www.meteorologia.gov.py/emas/data.json"
+radius_km = 25            # stations are picked by distance from [location] (logged each run)
+max_age_minutes = 45      # skip stations whose latest observation is older (feed lags 20–60 min)
+retention_hours = 48      # SQLite time series kept this long
+# db_path = "~/Library/Application Support/weatheralert/weatheralert.sqlite"   # default: next to state
+# Gust front: temp drop >= temp_drop_c within the window, plus QNH jump OR wind spike.
+gust_front_window_minutes = 15   # obs are 10-min, so this compares consecutive observations
+temp_drop_c = 4.0
+qnh_jump_hpa = 1.5
+wind_spike_rise_kmh = 20  # wind increase within the window...
+wind_spike_min_kmh = 30   # ...reaching at least this (feed wind is m/s; converted to km/h)
+sustained_wind_kmh = 50   # warning (no gust field in this feed)
+severe_wind_kmh = 70      # severe
+rain_rate_mm_h = 20       # rate = max(10-min amount x 6, last-60-min total)
+severe_rain_rate_mm_h = 40   # raudales risk
+multi_station_count = 2   # this many stations triggering within the window -> severity +1
+multi_station_window_minutes = 15
+
 # ---------------------------------------------------------------- OFFICIAL: DMH Paraguay (scrape)
 [dmh]
 enabled = false           # feature flag: best-effort HTML scrape of meteorologia.gov.py

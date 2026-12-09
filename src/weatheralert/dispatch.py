@@ -52,6 +52,30 @@ def _should_send(alert: Alert, state: State, now_ts: float, cfg: Config) -> bool
     return now_ts - st.last_sent_at >= cfg.alerts.cooldown_for(alert.key) * 60
 
 
+def merge_same_key(alerts: list[Alert]) -> list[Alert]:
+    """Several sources can raise the same alert type (e.g. NOW from METAR and the EMAs):
+    send one notification with the highest severity and both messages."""
+    slot: dict[str, int] = {}  # key -> index in `out`
+    out: list[Alert] = []
+    for a in alerts:
+        if a.dedupe_id is not None or a.key not in slot:
+            if a.dedupe_id is None:
+                slot[a.key] = len(out)
+            out.append(a)
+            continue
+        cur = out[slot[a.key]]
+        top, other = (a, cur) if a.severity > cur.severity else (cur, a)
+        out[slot[a.key]] = Alert(
+            key=a.key,
+            severity=top.severity,
+            title=top.title,
+            message=f"{top.message} · {other.message}",
+            low_priority=cur.low_priority and a.low_priority,
+            data={"merged": [cur.data, a.data]},
+        )
+    return out
+
+
 def plan(
     evaluations: Iterable[Evaluation],
     extra_alerts: Iterable[Alert],
@@ -74,7 +98,7 @@ def plan(
     for key in active_keys:
         state.alert(key).last_active_at = now_ts
 
-    candidates = [e.alert for e in evaluations if e.alert is not None] + list(extra_alerts)
+    candidates = merge_same_key([e.alert for e in evaluations if e.alert is not None] + list(extra_alerts))
     for alert in candidates:
         if not _should_send(alert, state, now_ts, cfg):
             continue
