@@ -25,7 +25,8 @@ and, when a threshold is crossed, sends a macOS notification and a push to your 
 # 1. Python env (uv downloads Python 3.12 if needed)
 uv sync
 
-# 2. Better macOS notifications (sound and grouping). Optional: without it, osascript is used.
+# 2. Better macOS notifications (sound and grouping). Optional: without it, or while macOS
+#    hasn't granted it permission, notifications fall back to osascript.
 brew install terminal-notifier
 
 # 3. Config
@@ -49,7 +50,7 @@ uv run weatheralert run-once --dry-run         # live data, prints instead of se
 
 # 5. Schedule it (writes ~/Library/LaunchAgents/com.luis.weatheralert.plist and loads it)
 uv run weatheralert install --print            # preview the plist first
-uv run weatheralert install
+uv run weatheralert install                    # add --menubar for the menu-bar app (see below)
 ```
 
 **Menu-bar app (optional).** This is a read-only viewer for the same state. The icon shows the current level: 🌤 calm, ⚡ warning, ⛈️ severe, a `!` suffix when a source is failing, and 💤 when the agent hasn't run for 15 min. Its menu lists current alerts, problems, each source's reading, nearby DMH stations, and the last 10 alerts, plus **Verificar ahora**, **Enviar notificación de prueba**, **Abrir log** and **Abrir configuración**.
@@ -62,9 +63,12 @@ uv run weatheralert install --menubar         # poller + menu bar, both start at
 
 Polling stays in the launchd job, so alerts keep working if you quit the menu-bar app. The menu-bar agent restarts after a crash but not after **Salir**. If you use a menu-bar manager (Bartender, Ice, …), the new icon may start out hidden there.
 
-The first time a notification is shown, macOS may ask you to allow notifications for
-`terminal-notifier` (or "Script Editor" if osascript is used). Enable them in
-**System Settings → Notifications**.
+**macOS notification permission.** terminal-notifier needs to be allowed in
+**System Settings → Notifications → terminal-notifier** (style "Alerts" keeps severe alerts on
+screen). Until then it exits with status 3 ("Notifications are not allowed for this
+application"); weatheralert logs a warning and delivers through osascript instead, which shows up
+as "Script Editor" in Notifications settings. Alerts reach the Mac either way, but terminal-notifier
+adds sound and per-alert grouping.
 
 ## Commands
 
@@ -88,7 +92,10 @@ Config lookup order: `--config` → `$WEATHERALERT_CONFIG` → `~/Library/Applic
 | `~/Library/Application Support/weatheralert/weatheralert.sqlite` | DMH EMA time series: one row per station and observation time, kept 48 h (`ema_obs`, `ema_station`) |
 | `~/Library/Application Support/weatheralert/state.json` | last GLM file processed, cached nearby flashes (≤ 100 km, last ~25 min), cooldowns, source health, last 50 alerts |
 | `~/Library/Logs/weatheralert/weatheralert.log` | app log (rotated, 5 × 1 MB) |
-| `~/Library/Logs/weatheralert/launchd.{out,err}.log` | raw stdout/stderr from launchd |
+| `~/Library/Logs/weatheralert/launchd.{out,err}.log` | raw stdout/stderr from the poller agent |
+| `~/Library/Logs/weatheralert/menubar.{out,err}.log` | stdout/stderr from the menu-bar agent |
+| `~/Library/LaunchAgents/com.luis.weatheralert.plist` | poller agent (every 5 min, `RunAtLoad`) |
+| `~/Library/LaunchAgents/com.luis.weatheralert.menubar.plist` | menu-bar agent (optional, `install --menubar`) |
 
 ## How it works
 
@@ -112,7 +119,7 @@ src/weatheralert/
 
 - **GLM incremental download.** Each run lists only keys after the last processed one and downloads those (about 15 files / 5 min, ~300 KB each), decoding them in memory, so no temp files are written. Only flashes within 100 km are kept, as `(time, distance, bearing)`, and they're cached in state. That cache supplies the previous 10-min window for the trend. On a cold start, or after the Mac has been asleep, it looks back 20 min, which is enough to fill both windows.
 - **GLM quality flags.** All flashes are used by default. Flags 1/3/5 mean "degraded" because the flash had too many events, lasted too long, or arrived out of order. Those are typically *big* flashes in intense storms. In the 8 Dec 2026 replay, filtering to flag 0 cut a cell 3 km north of the city from 13 to 3 flashes, below the threshold. Set `good_quality_only = true` to filter anyway.
-- **Stale data is treated as an error.** A METAR older than 90 min, or GLM data older than 10 min, counts as a source failure, so a blind horizon eventually produces a "source down" push.
+- **Stale data is treated as an error.** A METAR older than 90 min, GLM data older than 10 min, or no DMH station within the radius fresher than 45 min counts as a source failure, so a blind horizon eventually produces a "source down" push.
 - **Retries.** Each HTTP source retries once on 5xx or network errors before counting a failure.
 - **Parallel sources with a deadline.** One unreachable host can't stall the cycle. On 9 Dec 2026 meteorologia.gov.py alternated between connection resets, TLS timeouts and DNS lookups that never answered; run one after another, the sources took ~3 min per cycle. They now run in parallel with a 5 s connect timeout (`http_connect_timeout_s`) and a run deadline (`run_deadline_s = 90`). Daemon threads are used because a hung `getaddrinfo` ignores HTTP timeouts.
 
@@ -158,7 +165,15 @@ The tests cover:
 - The DMH parser, against a page fixture.
 - GLM decoding, with synthetic files packed like the real ones (int16 + `_Unsigned` + scale/offset).
 - Incremental S3 download, using a fake S3.
-- Dispatch: cooldown, escalation, all-clear, quiet hours, failed delivery retried, source down after 3 failures with the other sources still alerting.
+- Dispatch: cooldown, escalation, all-clear, quiet hours, failed delivery retried, source down after 3 failures with the other sources still alerting, and same-key alerts (METAR + EMAs `NOW`) merged into one. A shared key gets its all-clear as long as one owning source is healthy.
+- Runner: a hung source is cut off at the run deadline while the others complete.
+- DMH EMAs (`tests/test_emas.py`), against a trimmed copy of the real 9 Dec 2026 feed:
+  - Station selection by distance, with dead (Jan 2025), stale and future-dated observations skipped.
+  - Unit handling: m/s and `"Calmo"` wind, blank pressure units.
+  - SQLite dedupe and retention, and dry runs never writing the DB.
+  - The rule thresholds.
+  - `tests/fixtures/emas_gust_front_sequence.json`: six 10-min frames of an outflow crossing the city, run through fetch → SQLite → rules → dispatch. It asserts warning (CMN gust front) → severe (the airport triggers 10 min later, so 2 stations) → cooldown, with the exact Spanish messages.
+- Menu bar (`tests/test_views.py`): the view model (alert level icon, failing-source `!`, 💤 when the agent stopped, station rows from SQLite), and the real `rumps` menu built without starting the GUI loop.
 - `tests/test_storm_approach.py`: a synthetic storm cell tracks from 120 km W straight over Asunción. The test asserts warning → severe (escalation within cooldown) → at most hourly reminders → a single all-clear 30 min after the cell dies. It also checks that a distant or receding storm never reports "acercándose".
 
 ## Data sources and licences
@@ -166,6 +181,7 @@ The tests cover:
 - [Open-Meteo](https://open-meteo.com/) forecast API. Weather data by Open-Meteo.com, **CC BY 4.0**. Free for non-commercial use, no key needed.
 - [NOAA GOES-19 GLM L2 LCFA](https://registry.opendata.aws/noaa-goes/), NOAA Open Data Dissemination on AWS (public, unsigned access).
 - [aviationweather.gov Data API](https://aviationweather.gov/data/api/) (NOAA/NWS AWC). Keep the polling rate modest; every 5 min is fine.
-- [DMH Paraguay](https://www.meteorologia.gov.py/avisos/). This is an HTML scrape, so if the layout changes it raises an error, which counts as a source failure and is reported via "source down". It never crashes the run.
+- [DMH Paraguay EMAs feed](https://www.meteorologia.gov.py/emas/data.json), the public JSON of DMH's automatic stations. The site describes it as open for direct consumption, regenerated every ~3 min. The host is sometimes unreachable; see "Parallel sources" above.
+- [DMH Paraguay avisos](https://www.meteorologia.gov.py/avisos/). This is an HTML scrape, so if the layout changes it raises an error, which counts as a source failure and is reported via "source down". It never crashes the run.
 
 **Caveats.** This is a personal early-warning aid, not a replacement for official DMH warnings. GLM detection efficiency is lower for weakly electrified storms, so a storm with few flashes can still produce rain and gusts.
