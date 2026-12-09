@@ -137,6 +137,9 @@ class AlertsConfig:
 class MacosConfig:
     enabled: bool = True
     sound: str = "Glass"
+    # "auto": terminal-notifier if installed (falls back to osascript if it fails, e.g. not yet
+    # allowed in System Settings > Notifications). "osascript": always osascript.
+    method: str = "auto"
 
 
 @dataclass

@@ -25,8 +25,8 @@ and, when a threshold is crossed, sends a macOS notification and a push to your 
 # 1. Python env (uv downloads Python 3.12 if needed)
 uv sync
 
-# 2. Better macOS notifications (sound and grouping). Optional: without it, or while macOS
-#    hasn't granted it permission, notifications fall back to osascript.
+# 2. Better macOS notifications (sound, grouping). Optional: allow it in System Settings (see
+#    below); until then, or without it, notifications fall back to osascript.
 brew install terminal-notifier
 
 # 3. Config
@@ -63,12 +63,13 @@ uv run weatheralert install --menubar         # poller + menu bar, both start at
 
 Polling stays in the launchd job, so alerts keep working if you quit the menu-bar app. The menu-bar agent restarts after a crash but not after **Salir**. If you use a menu-bar manager (Bartender, Ice, …), the new icon may start out hidden there.
 
-**macOS notification permission.** terminal-notifier needs to be allowed in
-**System Settings → Notifications → terminal-notifier** (style "Alerts" keeps severe alerts on
-screen). Until then it exits with status 3 ("Notifications are not allowed for this
-application"); weatheralert logs a warning and delivers through osascript instead, which shows up
-as "Script Editor" in Notifications settings. Alerts reach the Mac either way, but terminal-notifier
-adds sound and per-alert grouping.
+**macOS notification permission.** terminal-notifier has to be allowed under **System Settings →
+Notifications → terminal-notifier**. Until it is, it exits with status 3 ("Notifications are not
+allowed for this application"), and weatheralert logs a warning and delivers through osascript
+instead (shown as **Script Editor**), so alerts still arrive. If terminal-notifier isn't in the list
+yet, launch it once (`open "$(brew --prefix terminal-notifier)/terminal-notifier.app"`) and look
+again. Set the style to **Alerts** so severe warnings stay on screen. To skip terminal-notifier
+entirely, set `method = "osascript"` under `[notify.macos]`.
 
 ## Commands
 

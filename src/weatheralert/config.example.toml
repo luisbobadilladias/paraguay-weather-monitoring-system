@@ -89,6 +89,7 @@ quiet_end = "07:00"
 [notify.macos]
 enabled = true
 sound = "Glass"           # any name from /System/Library/Sounds; "" for silent
+method = "auto"           # "auto" (terminal-notifier if installed) or "osascript" (always)
 
 [notify.ntfy]
 server = "https://ntfy.sh"

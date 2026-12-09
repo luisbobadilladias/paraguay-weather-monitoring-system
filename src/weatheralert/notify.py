@@ -67,7 +67,7 @@ class Notifier:
 
     def _macos(self, alert: Alert) -> None:
         sound = self.cfg.macos.sound
-        tn = _which("terminal-notifier")
+        tn = _which("terminal-notifier") if self.cfg.macos.method != "osascript" else None
         if tn:
             cmd = [
                 tn,
