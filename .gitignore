@@ -1,0 +1,16 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+
+# Local tooling
+.pytest_cache/
+.ruff_cache/
+# A real config may hold your ntfy topic / Pushover keys; keep it out of the repo.
+/config.toml

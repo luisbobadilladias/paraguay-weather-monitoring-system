@@ -1,0 +1,80 @@
+# weatheralert configuration.
+# Copy to ~/Library/Application Support/weatheralert/config.toml (`weatheralert init-config`).
+# Every key is optional; missing keys fall back to the defaults shown here.
+
+[location]
+name = "Asunción"
+lat = -25.2637
+lon = -57.5759
+timezone = "America/Asuncion"
+
+# ---------------------------------------------------------------- RISK: forecast, hours ahead
+[openmeteo]
+enabled = true
+forecast_hours = 12       # fetched (shown in `status`)
+risk_window_hours = 6     # evaluated for alerts
+gust_kmh = 60             # any hour with wind_gusts_10m >= this
+cape_jkg = 1500           # ... or CAPE >= this AND weather_code >= thunder_code
+thunder_code = 95         # WMO 95 thunderstorm, 96/99 with hail (hail => severe)
+precip_mm_h = 20          # ... or precipitation >= this
+severe_gust_kmh = 90      # escalates RISK to severe
+
+# ---------------------------------------------------------------- APPROACHING: GOES-19 GLM lightning
+[glm]
+enabled = true
+bucket = "noaa-goes19"
+lookback_minutes = 20     # cold-start history; warm runs only fetch files not yet seen
+window_minutes = 10
+rings_km = [20, 50, 100]
+min_flashes = 5           # flashes within alert_radius_km in the current window...
+alert_radius_km = 50      # ...AND (count rising OR nearest flash approach_margin_km closer)
+severe_radius_km = 20     # any flash inside this escalates to severe
+overhead_min_flashes = 3  # this many inside severe_radius_km => severe even without a trend
+approach_margin_km = 5
+max_data_age_minutes = 10
+download_workers = 8
+good_quality_only = false # true = only flash_quality_flag == 0 (drops big flashes!)
+
+# ---------------------------------------------------------------- NOW: METAR SGAS
+[metar]
+enabled = true
+station = "SGAS"
+gust_kt = 40              # warning
+severe_gust_kt = 50       # severe (as are GR hail and SQ squall)
+max_age_minutes = 90      # ignore older observations
+
+# ---------------------------------------------------------------- OFFICIAL: DMH Paraguay (scrape)
+[dmh]
+enabled = false           # feature flag: best-effort HTML scrape of meteorologia.gov.py
+urls = [
+  "https://www.meteorologia.gov.py/avisos/",
+  "https://www.meteorologia.gov.py/boletin-especial/",
+]
+keywords = ["central", "asunción", "asuncion", "territorio nacional", "todo el país", "todo el pais"]
+
+# ---------------------------------------------------------------- alert behaviour
+[alerts]
+cooldown_minutes = 60     # same alert type at most once per this, unless severity increases
+all_clear_minutes = 30    # APPROACHING / NOW: "all clear" after condition gone this long
+source_down_after = 3     # consecutive failed runs before a low-priority "source down" push
+quiet_hours_enabled = false
+quiet_start = "23:00"     # local time; severe alerts always go through
+quiet_end = "07:00"
+
+[alerts.cooldown_overrides]
+# RISK = 180              # e.g. remind about forecast risk every 3 h instead of hourly
+
+# ---------------------------------------------------------------- notifications
+[notify.macos]
+enabled = true
+sound = "Glass"           # any name from /System/Library/Sounds; "" for silent
+
+[notify.ntfy]
+server = "https://ntfy.sh"
+topic = ""                # empty = disabled. Pick something unguessable: topics are public.
+token = ""                # only for access-controlled topics / self-hosted servers
+
+[notify.pushover]
+enabled = false
+app_token = ""
+user_key = ""
