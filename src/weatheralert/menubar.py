@@ -31,6 +31,10 @@ def run(config_path: Path | None) -> None:
     cli_base = [sys.executable, "-m", "weatheralert"]
     cfg_args = ["--config", str(cfg.source_path)] if cfg.source_path else []
 
+    from weatheralert import dashboard
+
+    dashboard.start_in_background(cfg)  # served for as long as the menu bar runs
+
     class WeatherAlertApp(rumps.App):  # type: ignore[misc]
         def __init__(self) -> None:
             super().__init__("weatheralert", title="🌤", quit_button=None)
@@ -61,6 +65,7 @@ def run(config_path: Path | None) -> None:
             items.append(self._submenu("Estaciones DMH cercanas", v.stations or ["(sin datos)"]))
             items.append(self._submenu("Alertas recientes", v.recent or ["(ninguna)"]))
             items.append(rumps.separator)
+            items.append(rumps.MenuItem("Abrir panel (radar y gráficos)", callback=self.open_dashboard))
             items.append(rumps.MenuItem("Verificar ahora", callback=self.run_now))
             items.append(rumps.MenuItem("Enviar notificación de prueba", callback=self.test_notify))
             items.append(rumps.MenuItem("Abrir log", callback=self.open_log))
@@ -92,6 +97,9 @@ def run(config_path: Path | None) -> None:
 
         def test_notify(self, _sender: object) -> None:
             subprocess.Popen([*cli_base, "test-notify", *cfg_args])  # noqa: S603
+
+        def open_dashboard(self, _sender: object) -> None:
+            subprocess.Popen(["open", dashboard.url_for()])  # noqa: S603, S607
 
         def open_log(self, _sender: object) -> None:
             subprocess.Popen(["open", str(LOG_DIR / "weatheralert.log")])  # noqa: S603, S607

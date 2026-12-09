@@ -269,6 +269,19 @@ def uninstall() -> None:
 
 
 @app.command()
+def dashboard(
+    config: ConfigOpt = None,
+    port: Annotated[int, typer.Option(help="Local port (127.0.0.1 only)")] = 8765,
+    no_browser: Annotated[bool, typer.Option("--no-browser", help="Don't open the browser")] = False,
+) -> None:
+    """Local web dashboard: radar map, lightning, nearby stations, charts and alert history."""
+    from weatheralert import dashboard as dash
+
+    _setup_logging()
+    dash.serve(load_config(config), port=port, open_browser=not no_browser)
+
+
+@app.command()
 def menubar(config: ConfigOpt = None) -> None:
     """Menu-bar viewer: current level, sources, nearby stations, recent alerts (needs --extra menubar)."""
     _setup_logging()

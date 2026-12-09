@@ -102,6 +102,9 @@ def test_menubar_items_build_without_gui(cfg: Config, monkeypatch) -> None:
             captured["app"] = self
 
     monkeypatch.setattr(rumps, "App", FakeApp)
+    from weatheralert import dashboard
+
+    monkeypatch.setattr(dashboard, "start_in_background", lambda *_a, **_k: None)  # no real port in tests
     cfg.state_path.parent.mkdir(parents=True, exist_ok=True)
     _state().save(cfg.state_path)
     monkeypatch.setattr(menubar, "load_view", lambda _cfg: build_menu_view(cfg, _state(), NOW, []))
@@ -110,6 +113,7 @@ def test_menubar_items_build_without_gui(cfg: Config, monkeypatch) -> None:
     assert app.title == "⛈️"
     titles = list(app.menu.keys())
     assert titles[0].startswith("Última verificación")
-    for expected in ("Fuentes", "Estaciones DMH cercanas", "Alertas recientes", "Verificar ahora", "Salir"):
+    for expected in ("Fuentes", "Estaciones DMH cercanas", "Alertas recientes", "Abrir panel (radar y gráficos)",
+                     "Verificar ahora", "Salir"):
         assert expected in titles
     app.timer.stop()

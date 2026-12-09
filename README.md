@@ -61,6 +61,28 @@ uv run weatheralert menubar                   # try it in the foreground
 uv run weatheralert install --menubar         # poller + menu bar, both start at login
 ```
 
+**Dashboard.** `uv run weatheralert dashboard` serves a local page at http://127.0.0.1:8765/ and
+opens it. It shows:
+- **Map:** the animated RainViewer radar (past 2 h, 10-min frames), GLM lightning flashes, the 20/50/100 km
+  rings and the nearby DMH stations.
+- **Lightning chart:** each flash's distance over time, so falling dots mean the storm is coming closer.
+- **Station charts:** temperature, QNH, wind and rain rate over 6–48 h, with the alert thresholds
+  drawn in.
+- **Forecast charts:** Open-Meteo CAPE, gusts and precipitation for the next 24 h.
+- **Tables:** current alerts, source health and the alert history.
+
+The menu-bar app serves the same page in the background (**Abrir panel**), so with it running there's
+nothing to start. The page reads the same state and SQLite as the menu bar and never writes. It's
+stdlib `http.server` bound to 127.0.0.1, with Leaflet and Chart.js from CDNs.
+
+**Radar coverage.** Paraguay's only weather radar (DMH, San Lorenzo) has been out of service since
+2026. The map uses RainViewer's composite, built from neighbouring countries' radars: Asunción sits
+just inside the west edge of its coverage (tick **cobertura del radar** to see it), so echoes over the
+Chaco or west of the city may be missing or weak. The GLM lightning layer doesn't depend on radar. For
+a closer look, SMN Argentina's **Resistencia** radar (~285 km SSW) and **Mosaico Norte** are on
+https://www.smn.gob.ar/radar. The page links those, plus Windy and the NOAA GOES-19 southern South
+America sector loops.
+
 Polling stays in the launchd job, so alerts keep working if you quit the menu-bar app. The menu-bar agent restarts after a crash but not after **Salir**. If you use a menu-bar manager (Bartender, Ice, …), the new icon may start out hidden there.
 
 **macOS notification permission.** terminal-notifier has to be allowed under **System Settings →
@@ -80,7 +102,8 @@ entirely, set `method = "osascript"` under `[notify.macos]`.
 | `test-notify [--severity severe] [--dry-run]` | Sends a test notification through every enabled backend |
 | `replay 2026-12-08T16:00 --minutes 180 --step 5` | Runs the GLM rule over a past period of archived GOES-19 data. It simulates the 5-min schedule, including cooldowns, and prints a table. Times are local unless they carry an offset or `Z` |
 | `install [--interval 300] [--menubar] [--print]` / `uninstall` | Manage the launchd agents (poller, optional menu bar). `uninstall` removes both |
-| `menubar` | Run the menu-bar viewer in the foreground (needs `--extra menubar`) |
+| `menubar` | Run the menu-bar viewer in the foreground (needs `--extra menubar`); also serves the dashboard |
+| `dashboard [--port 8765] [--no-browser]` | Local web dashboard (radar, lightning, stations, charts); just opens the browser if the menu bar already serves it |
 | `init-config [--force]` | Copy the sample config into place |
 
 Config lookup order: `--config` → `$WEATHERALERT_CONFIG` → `~/Library/Application Support/weatheralert/config.toml` → built-in defaults.
@@ -115,6 +138,7 @@ src/weatheralert/
   state.py              JSON state with atomic writes
   runner.py             one cycle: sources run in parallel daemon threads with a 90 s deadline
   views.py, menubar.py  read-only view model + rumps menu-bar app
+  dashboard.py/.html    local web dashboard: JSON snapshot + one Leaflet/Chart.js page
   replay.py, launchd.py, cli.py
 ```
 
@@ -175,6 +199,7 @@ The tests cover:
   - The rule thresholds.
   - `tests/fixtures/emas_gust_front_sequence.json`: six 10-min frames of an outflow crossing the city, run through fetch → SQLite → rules → dispatch. It asserts warning (CMN gust front) → severe (the airport triggers 10 min later, so 2 stations) → cooldown, with the exact Spanish messages.
 - Menu bar (`tests/test_views.py`): the view model (alert level icon, failing-source `!`, 💤 when the agent stopped, station rows from SQLite), and the real `rumps` menu built without starting the GUI loop.
+- Dashboard (`tests/test_dashboard.py`): the JSON snapshot (radius filter, time window, rain rate, flash positions from distance and bearing) and the HTTP routes on a real local server.
 - `tests/test_storm_approach.py`: a synthetic storm cell tracks from 120 km W straight over Asunción. The test asserts warning → severe (escalation within cooldown) → at most hourly reminders → a single all-clear 30 min after the cell dies. It also checks that a distant or receding storm never reports "acercándose".
 
 ## Data sources and licences
@@ -184,5 +209,7 @@ The tests cover:
 - [aviationweather.gov Data API](https://aviationweather.gov/data/api/) (NOAA/NWS AWC). Keep the polling rate modest; every 5 min is fine.
 - [DMH Paraguay EMAs feed](https://www.meteorologia.gov.py/emas/data.json), the public JSON of DMH's automatic stations. The site describes it as open for direct consumption, regenerated every ~3 min. The host is sometimes unreachable; see "Parallel sources" above.
 - [DMH Paraguay avisos](https://www.meteorologia.gov.py/avisos/). This is an HTML scrape, so if the layout changes it raises an error, which counts as a source failure and is reported via "source down". It never crashes the run.
+
+- [RainViewer](https://www.rainviewer.com/api.html) radar composite tiles (dashboard only). Free public API, attribution required, tiles up to zoom 7. Basemap: Esri World Gray Canvas (attribution required).
 
 **Caveats.** This is a personal early-warning aid, not a replacement for official DMH warnings. GLM detection efficiency is lower for weakly electrified storms, so a storm with few flashes can still produce rain and gusts.

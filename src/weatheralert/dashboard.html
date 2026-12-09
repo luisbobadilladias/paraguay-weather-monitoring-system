@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>weatheralert · panel</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+.viz-root {
+  color-scheme: light;
+  --surface-0: #f5f5f4; --surface-1: #ffffff; --border: #e2e2e0;
+  --text-primary: #191919; --text-secondary: #666666; --grid: #ececea;
+  --series-1: #257de0; --series-2: #f47230; --series-3: #00b894; --series-4: #f2a600;
+  --series-5: #ee7fac; --series-6: #008a17; --series-7: #6a4ce2; --series-8: #ec4647;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+  --flash: #191919;
+}
+@media (prefers-color-scheme: dark) {
+  .viz-root {
+    color-scheme: dark;
+    --surface-0: #111111; --surface-1: #191919; --border: #2c2c2c;
+    --text-primary: #efefef; --text-secondary: #9c9c9c; --grid: #262626;
+    --series-1: #338ced; --series-2: #e76624; --series-3: #00a888; --series-4: #d28e05;
+    --series-5: #e24d8b; --series-6: #0aac23; --series-7: #9887ef; --series-8: #eb6263;
+    --flash: #ffffff;
+  }
+}
+* { box-sizing: border-box; }
+body { margin: 0; font: 14px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+.viz-root { background: var(--surface-0); color: var(--text-primary); min-height: 100vh; padding: 16px; }
+header { display: flex; flex-wrap: wrap; gap: 12px; align-items: baseline; margin-bottom: 12px; }
+h1 { font-size: 20px; margin: 0; }
+h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
+.muted { color: var(--text-secondary); }
+.badge { display: inline-flex; gap: 6px; align-items: center; padding: 2px 10px; border-radius: 999px;
+  font-weight: 600; border: 1px solid var(--border); background: var(--surface-1); }
+.dot { width: 10px; height: 10px; border-radius: 50%; display: inline-block; }
+.grid { display: grid; gap: 12px; }
+.top { grid-template-columns: minmax(0, 2fr) minmax(280px, 1fr); }
+.quad { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tri { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+@media (max-width: 900px) { .top, .quad, .tri { grid-template-columns: 1fr; } }
+.card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-width: 0; }
+section { margin-top: 12px; }
+#map { height: 520px; border-radius: 8px; }
+.chart { position: relative; height: 200px; }
+.radar-bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+button, select { font: inherit; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--border);
+  border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+input[type=range] { width: 120px; }
+ul.plain { list-style: none; padding: 0; margin: 0; }
+ul.plain li { padding: 4px 0; border-bottom: 1px solid var(--grid); }
+ul.plain li:last-child { border-bottom: 0; }
+.alert-sev { font-weight: 600; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th, td { text-align: left; padding: 4px 6px; border-bottom: 1px solid var(--grid); vertical-align: top; }
+th { color: var(--text-secondary); font-weight: 500; }
+.nowrap { white-space: nowrap; }
+td.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.legend { display: flex; flex-wrap: wrap; gap: 14px; margin-bottom: 8px; }
+.legend span { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+.filters { display: flex; gap: 8px; align-items: center; margin-bottom: 8px; flex-wrap: wrap; }
+.err { color: var(--critical); }
+a { color: var(--series-1); }
+.leaflet-container { background: var(--surface-0); }
+.stn-label { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
+  border-radius: 4px; padding: 0 4px; font-size: 11px; white-space: nowrap; }
+.flash-mark { color: var(--flash); font-weight: 700; font-size: 16px; line-height: 16px; text-align: center;
+  text-shadow: 0 0 2px var(--surface-1), 0 0 2px var(--surface-1); }
+</style>
+</head>
+<body>
+<div class="viz-root">
+  <header>
+    <h1 id="title">weatheralert</h1>
+    <span id="level" class="badge"></span>
+    <span id="header" class="muted"></span>
+    <span id="refreshed" class="muted"></span>
+  </header>
+  <div id="problems"></div>
+
+  <div class="grid top">
+    <div class="card">
+      <h2>Radar, rayos (GOES-19 GLM) y estaciones</h2>
+      <div id="map"></div>
+      <div class="radar-bar">
+        <button id="play">⏸ Pausa</button>
+        <span id="frame-time" class="muted">radar: cargando…</span>
+        <label class="muted">opacidad <input id="opacity" type="range" min="0.2" max="1" step="0.1" value="0.7"></label>
+        <label class="muted"><input id="coverage" type="checkbox"> cobertura del radar</label>
+      </div>
+      <p class="muted" style="margin:6px 0 0">
+        Radar: composición RainViewer (10 min). Paraguay no tiene radar propio operativo; Asunción
+        queda en el borde de la cobertura, así que una tormenta puede verse débil o no verse: los
+        rayos GLM no dependen de eso. ✕ = rayo (más opaco = más reciente).
+      </p>
+    </div>
+    <div class="grid" style="align-content:start">
+      <div class="card"><h2>Alertas activas</h2><ul id="alerts" class="plain"></ul></div>
+      <div class="card"><h2>Fuentes</h2><ul id="sources" class="plain"></ul></div>
+      <div class="card">
+        <h2>Radares y satélite en vivo</h2>
+        <ul class="plain">
+          <li><a href="https://www.smn.gob.ar/radar" target="_blank" rel="noopener">SMN Argentina</a>
+            <span class="muted">— elegí <b>Resistencia</b> (~285 km) o <b>Mosaico Norte</b>: el radar real más cercano</span></li>
+          <li><a href="https://www.rainviewer.com/map.html?loc=-25.26,-57.58,8" target="_blank" rel="noopener">RainViewer</a>
+            <span class="muted">— el mismo radar del mapa, con pronóstico inmediato</span></li>
+          <li><a href="https://www.windy.com/-Radar-radar?radar,-25.26,-57.58,8" target="_blank" rel="noopener">Windy radar + rayos</a></li>
+          <li><a href="https://www.star.nesdis.noaa.gov/GOES/sector.php?sat=G19&sector=ssa" target="_blank" rel="noopener">GOES-19 Sudamérica sur</a>
+            <span class="muted">— satélite cada 10 min (GeoColor, Sandwich)</span></li>
+        </ul>
+      </div>
+    </div>
+  </div>
+
+  <section class="card">
+    <h2>Rayos: distancia a <span class="loc"></span> en el tiempo</h2>
+    <p class="muted" style="margin:0 0 8px">Puntos que bajan = la tormenta se acerca. Líneas punteadas: anillos de alerta.</p>
+    <div class="chart" style="height:220px"><canvas id="c-flashes"></canvas></div>
+    <p id="flash-empty" class="muted" hidden>Sin rayos en 100 km en la ventana guardada.</p>
+  </section>
+
+  <section class="card">
+    <h2>Estaciones automáticas DMH cercanas</h2>
+    <div class="filters">
+      <label class="muted">Período
+        <select id="hours"><option>6</option><option>12</option><option selected>24</option><option>48</option></select> h
+      </label>
+      <div id="stn-legend" class="legend"></div>
+    </div>
+    <p id="stn-empty" class="muted" hidden>Sin lecturas guardadas todavía: el servidor de la DMH no responde
+      desde la instalación (ver «Fuentes»). Los gráficos aparecen con la primera lectura.</p>
+    <div id="stn-body">
+    <div class="grid quad">
+      <div><h2 class="muted">Temperatura (°C)</h2><div class="chart"><canvas id="c-temp"></canvas></div></div>
+      <div><h2 class="muted">Presión QNH (hPa)</h2><div class="chart"><canvas id="c-qnh"></canvas></div></div>
+      <div><h2 class="muted">Viento (km/h)</h2><div class="chart"><canvas id="c-wind"></canvas></div></div>
+      <div><h2 class="muted">Intensidad de lluvia (mm/h, 10 min × 6)</h2><div class="chart"><canvas id="c-rain"></canvas></div></div>
+    </div>
+    <h2 style="margin-top:12px">Última lectura</h2>
+    <table><thead><tr><th>Estación</th><th class="num">Dist.</th><th class="num">Hora</th><th>Lectura</th></tr></thead>
+      <tbody id="stn-table"></tbody></table>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Pronóstico Open-Meteo (próximas horas)</h2>
+    <p id="fc-error" class="err" hidden></p>
+    <div class="grid tri">
+      <div><h2 class="muted">CAPE (J/kg)</h2><div class="chart"><canvas id="c-cape"></canvas></div></div>
+      <div><h2 class="muted">Ráfagas (km/h)</h2><div class="chart"><canvas id="c-gust"></canvas></div></div>
+      <div><h2 class="muted">Precipitación (mm/h)</h2><div class="chart"><canvas id="c-precip"></canvas></div></div>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2>Historial de alertas</h2>
+    <table><thead><tr><th>Hora</th><th>Nivel</th><th>Alerta</th><th>Entrega</th></tr></thead>
+      <tbody id="history"></tbody></table>
+  </section>
+  <p class="muted">Se actualiza solo cada minuto. Datos: Open-Meteo, NOAA GOES-19 GLM, DMH Paraguay, RainViewer, Esri / © OpenStreetMap.</p>
+</div>
+
+<script>
+"use strict";
+const css = n => getComputedStyle(document.querySelector(".viz-root")).getPropertyValue(n).trim();
+const dark = matchMedia("(prefers-color-scheme: dark)").matches;
+const SERIES = [1,2,3,4,5,6,7,8].map(i => css(`--series-${i}`));
+const LEVELS = {
+  null: ["--good", "✓", "Sin alertas"], info: ["--good", "ℹ️", "Info"],
+  warning: ["--warning", "⚡", "Aviso"], severe: ["--critical", "⛈️", "Severo"],
+};
+let TZ = "America/Asuncion";
+const fmtTime = ms => new Intl.DateTimeFormat("es-PY", {timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false}).format(ms);
+const fmtDay = ms => new Intl.DateTimeFormat("es-PY", {timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false}).format(ms);
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const $ = id => document.getElementById(id);
+
+// ------------------------------------------------------------------ charts
+Chart.defaults.locale = "es-PY";
+Chart.defaults.font.family = getComputedStyle(document.body).fontFamily;
+Chart.defaults.color = css("--text-secondary");
+Chart.defaults.borderColor = css("--grid");
+const crosshair = {
+  id: "crosshair",
+  afterDatasetsDraw(chart) {
+    const a = chart.tooltip?.getActiveElements?.() || [];
+    if (!a.length || chart.config.type === "scatter") return;
+    const x = a[0].element.x, {top, bottom} = chart.chartArea, ctx = chart.ctx;
+    ctx.save(); ctx.strokeStyle = css("--text-secondary"); ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(x, top); ctx.lineTo(x, bottom); ctx.stroke(); ctx.restore();
+  },
+};
+Chart.register(crosshair);
+const charts = {};
+// Round tick spacing (10 min … 6 h) so labels land on :00/:10/:30, not wherever Chart.js starts.
+const niceStep = span => [10, 15, 30, 60, 120, 180, 360, 720].map(m => m * 60000).find(st => span / st <= 7) || 86400000;
+function timeChart(id, type, datasets, opts = {}) {
+  const cfg = {
+    type,
+    data: {datasets},
+    options: {
+      animation: false, maintainAspectRatio: false, parsing: false, normalized: true,
+      interaction: {mode: type === "scatter" ? "nearest" : "nearest", axis: "x", intersect: false},
+      plugins: {
+        legend: {display: false},
+        tooltip: {
+          callbacks: {
+            title: items => items.length ? fmtDay(items[0].parsed.x) : "",
+            label: it => ` ${it.formattedValue}${opts.unit || ""}  ${it.dataset.label || ""}`,
+          },
+        },
+      },
+      scales: {
+        x: {type: "linear", min: opts.xmin, max: opts.xmax,
+            ticks: {callback: v => fmtTime(v), stepSize: niceStep((opts.xmax ?? 0) - (opts.xmin ?? 0)), maxTicksLimit: 9},
+            afterBuildTicks: ax => { const st = niceStep(ax.max - ax.min);
+              ax.ticks = []; for (let v = Math.ceil(ax.min / st) * st; v <= ax.max; v += st) ax.ticks.push({value: v}); },
+            grid: {display: false}},
+        y: {beginAtZero: !!opts.zero, suggestedMax: opts.ymax, reverse: !!opts.reverse,
+            ticks: {maxTicksLimit: 6}, title: {display: !!opts.ytitle, text: opts.ytitle}},
+      },
+      elements: {point: {radius: 0, hoverRadius: 4}, line: {borderWidth: 2, tension: 0}},
+    },
+  };
+  if (charts[id]) { charts[id].destroy(); }
+  charts[id] = new Chart($(id), cfg);
+}
+const refLine = (label, y, xmin, xmax) => ({
+  label, data: [{x: xmin, y}, {x: xmax, y}], borderColor: css("--text-secondary"),
+  borderDash: [4, 4], borderWidth: 1, pointRadius: 0, pointHoverRadius: 0,
+});
+
+// ------------------------------------------------------------------ map
+let map, flashLayer, stnLayer, ringLayer, radarLayers = [], radarFrames = [], frameIdx = 0, playing = true, coverage;
+function initMap(s) {
+  const c = [s.location.lat, s.location.lon];
+  map = L.map("map", {zoomControl: true, scrollWheelZoom: false}).setView(c, 8);
+  const esri = dark ? "Dark_Gray" : "Light_Gray";
+  const base = n => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${esri}_${n}/MapServer/tile/{z}/{y}/{x}`;
+  L.tileLayer(base("Base"), {attribution: "Esri, HERE, Garmin, © OpenStreetMap", maxNativeZoom: 16, maxZoom: 12}).addTo(map);
+  L.tileLayer(base("Reference"), {maxNativeZoom: 16, maxZoom: 12, zIndex: 650, pane: "overlayPane"}).addTo(map);
+  ringLayer = L.layerGroup().addTo(map);
+  for (const r of s.rings_km) {
+    L.circle(c, {radius: r * 1000, color: css("--text-secondary"), weight: 1, fill: false, dashArray: "4 4", interactive: false}).addTo(ringLayer);
+    L.marker(L.latLng(c[0] + r / 111.2, c[1]), {interactive: false,
+      icon: L.divIcon({className: "stn-label", html: `${r} km`, iconSize: null})}).addTo(ringLayer);
+  }
+  L.circleMarker(c, {radius: 5, color: css("--text-primary"), weight: 2, fillOpacity: 1, fillColor: css("--surface-1")})
+    .bindTooltip(s.location.name).addTo(map);
+  stnLayer = L.layerGroup().addTo(map);
+  flashLayer = L.layerGroup().addTo(map);
+  loadRadar();
+  setInterval(loadRadar, 5 * 60 * 1000);
+  setInterval(() => { if (playing && radarLayers.length) showFrame((frameIdx + 1) % radarLayers.length); }, 700);
+}
+async function loadRadar() {
+  try {
+    const r = await (await fetch("https://api.rainviewer.com/public/weather-maps.json")).json();
+    const frames = [...(r.radar.past || []), ...(r.radar.nowcast || [])];
+    radarLayers.forEach(l => map.removeLayer(l));
+    radarFrames = frames;
+    radarLayers = frames.map(f => L.tileLayer(`${r.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {
+      opacity: 0, maxNativeZoom: 7, maxZoom: 12, zIndex: 300, attribution: "RainViewer",
+    }).addTo(map));
+    if (coverage) map.removeLayer(coverage);
+    coverage = L.tileLayer(`${r.host}/v2/coverage/0/256/{z}/{x}/{y}/0/0_0.png`, {opacity: 0.35, maxNativeZoom: 7, maxZoom: 12, zIndex: 200});
+    if ($("coverage").checked) coverage.addTo(map);
+    showFrame(radarLayers.length - 1);
+  } catch (e) {
+    $("frame-time").textContent = "radar no disponible: " + e;
+  }
+}
+function showFrame(i) {
+  if (!radarLayers.length) return;
+  radarLayers[frameIdx]?.setOpacity(0);
+  frameIdx = i;
+  radarLayers[i].setOpacity(+$("opacity").value);
+  const t = radarFrames[i].time * 1000, age = Math.round((Date.now() - t) / 60000);
+  $("frame-time").textContent = `radar ${fmtTime(t)} (hace ${age} min) · ${i + 1}/${radarLayers.length}`;
+}
+$("play").onclick = () => { playing = !playing; $("play").textContent = playing ? "⏸ Pausa" : "▶︎ Animar"; if (!playing) showFrame(radarLayers.length - 1); };
+$("opacity").oninput = () => showFrame(frameIdx);
+$("coverage").onchange = e => { if (!coverage) return; e.target.checked ? coverage.addTo(map) : map.removeLayer(coverage); };
+
+// ------------------------------------------------------------------ render
+function render(s) {
+  TZ = s.location.timezone;
+  document.querySelectorAll(".loc").forEach(e => e.textContent = s.location.name);
+  $("title").textContent = `weatheralert · ${s.location.name}`;
+  const [col, icon, label] = LEVELS[s.run.level] || LEVELS.null;
+  const badge = $("level"); badge.replaceChildren();
+  const dot = el("i", null, "dot"); dot.style.background = css(col);
+  badge.append(dot, el("span", `${icon} ${label}`));
+  $("header").textContent = s.run.header || "";
+  $("refreshed").textContent = `panel ${fmtTime(Date.now())}`;
+  $("problems").replaceChildren(...s.run.problems.map(p => el("p", "⚠️ " + p, "err")));
+
+  $("alerts").replaceChildren(...(s.run.alerts.length ? s.run.alerts.map(a => {
+    const li = el("li"); li.append(el("span", `${(LEVELS[a.severity] || LEVELS.null)[2]} · `, "alert-sev"), el("span", `${a.title} — ${a.message}`));
+    return li;
+  }) : [el("li", "Sin alertas activas", "muted")]));
+  $("sources").replaceChildren(...Object.entries(s.run.sources).map(([n, src]) => {
+    const li = el("li"); li.append(el("b", `${src.ok ? "✓" : "✗"} ${n} `));
+    li.append(el("span", src.ok ? src.summary : `${src.error} (${src.failures} seguidas)`, src.ok ? "muted" : "err"));
+    return li;
+  }));
+
+  if (!map) initMap(s);
+  renderMap(s);
+  renderFlashes(s);
+  renderStations(s);
+  renderForecast(s);
+  renderHistory(s);
+}
+
+function renderMap(s) {
+  flashLayer.clearLayers(); stnLayer.clearLayers();
+  for (const f of s.flashes) {
+    const op = Math.max(0.25, 1 - f.age_min / 30);
+    L.marker([f.lat, f.lon], {opacity: op, icon: L.divIcon({className: "flash-mark", html: "✕", iconSize: [16, 16]})})
+      .bindTooltip(`Rayo ${fmtTime(f.t)} · ${f.dist_km} km · rumbo ${f.bearing}°`).addTo(flashLayer);
+  }
+  s.stations.forEach((st, i) => {
+    L.circleMarker([st.lat, st.lon], {radius: 6, weight: 2, color: css("--surface-1"), fillColor: SERIES[i % 8], fillOpacity: 1})
+      .bindTooltip(`${st.name} · ${st.dist_km} km${st.stale ? " (desactualizada)" : ""}<br>${escapeHtml(st.text)}`).addTo(stnLayer);
+  });
+}
+const escapeHtml = t => t.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+function renderFlashes(s) {
+  const has = s.flashes.length > 0;
+  $("flash-empty").hidden = has;
+  const xmax = s.now, xmin = Math.min(s.now - 30 * 60000, ...s.flashes.map(f => f.t));
+  const ds = [{
+    label: "rayo", data: s.flashes.map(f => ({x: f.t, y: f.dist_km})),
+    backgroundColor: css("--series-1"), borderColor: css("--surface-1"), borderWidth: 1, pointRadius: 4, pointHoverRadius: 6,
+  }, ...s.rings_km.map(r => ({...refLine(`anillo ${r} km`, r, xmin, xmax), type: "line"}))];
+  timeChart("c-flashes", "scatter", ds, {unit: " km", zero: true, ymax: Math.max(...s.rings_km), xmin, xmax, ytitle: "km"});
+}
+
+function renderStations(s) {
+  const legend = $("stn-legend"); legend.replaceChildren();
+  const hasStations = s.stations.length > 0;
+  $("stn-empty").hidden = hasStations;
+  $("stn-body").hidden = !hasStations;
+  if (!hasStations) return;
+  s.stations.forEach((st, i) => { const sp = el("span"); const sw = el("i"); sw.style.background = SERIES[i % 8]; sp.append(sw, el("span", st.name)); legend.append(sp); });
+  const xmax = s.now, xmin = s.now - s.hours * 3600000;
+  const lines = key => s.stations.map((st, i) => {
+    const ser = s.series[st.code] || {t: []};
+    return {label: st.name, borderColor: SERIES[i % 8], backgroundColor: SERIES[i % 8], spanGaps: 30 * 60000,
+            data: ser.t.map((t, k) => ({x: t, y: ser[key][k]})).filter(p => p.y != null)};
+  });
+  const th = s.thresholds;
+  timeChart("c-temp", "line", lines("temp_c"), {unit: " °C", xmin, xmax});
+  timeChart("c-qnh", "line", lines("qnh_hpa"), {unit: " hPa", xmin, xmax});
+  timeChart("c-wind", "line", [...lines("wind_kmh"), refLine(`umbral ${th.sustained_wind_kmh}`, th.sustained_wind_kmh, xmin, xmax)],
+            {unit: " km/h", zero: true, xmin, xmax});
+  timeChart("c-rain", "line", [...lines("rain_mm_h"), refLine(`umbral ${th.rain_rate_mm_h}`, th.rain_rate_mm_h, xmin, xmax)],
+            {unit: " mm/h", zero: true, xmin, xmax});
+
+  $("stn-table").replaceChildren(...s.stations.map((st, i) => {
+    const tr = el("tr"); const name = el("td"); const sw = el("i", null, "dot"); sw.style.background = SERIES[i % 8];
+    name.append(sw, document.createTextNode(" " + st.name));
+    tr.append(name, el("td", `${st.dist_km} km`, "num"),
+      el("td", st.obs_time ? fmtTime(st.obs_time) + (st.stale ? " ⚠️" : "") : "—", "num"), el("td", st.text));
+    return tr;
+  }));
+}
+
+function renderForecast(s) {
+  const f = s.forecast || {};
+  $("fc-error").hidden = !f.error; $("fc-error").textContent = f.error ? "Pronóstico no disponible: " + f.error : "";
+  if (f.error || !f.t) return;
+  const pts = key => f.t.map((t, i) => ({x: t, y: f[key][i]})).filter(p => p.y != null);
+  const xmin = f.t[0], xmax = f.t[f.t.length - 1];
+  const one = (label, key, color) => [{label, data: pts(key), borderColor: color, backgroundColor: color}];
+  timeChart("c-cape", "line", [...one("CAPE", "cape", css("--series-1")), refLine("1000 J/kg", 1000, xmin, xmax)], {unit: " J/kg", zero: true, xmin, xmax});
+  timeChart("c-gust", "line", one("ráfaga", "gust_kmh", css("--series-1")), {unit: " km/h", zero: true, xmin, xmax});
+  timeChart("c-precip", "bar", [{label: "precipitación", data: pts("precip_mm"), backgroundColor: css("--series-1"),
+    borderRadius: {topLeft: 4, topRight: 4}, barPercentage: 0.8, categoryPercentage: 1}], {unit: " mm", zero: true, ymax: 5, xmin: xmin - 1800000, xmax: xmax + 1800000});
+}
+
+function renderHistory(s) {
+  $("history").replaceChildren(...(s.history.length ? s.history.map(h => {
+    const tr = el("tr");
+    const lvl = LEVELS[h.severity] || LEVELS.null;
+    const deliv = h.suppressed ? "silenciada" : (h.via?.length ? h.via.join(", ") : "no entregada");
+    tr.append(el("td", fmtDay(Date.parse(h.at)), "num"), el("td", `${lvl[1]} ${lvl[2]}`, "nowrap"), el("td", `${h.title} — ${h.message}`), el("td", deliv, "muted nowrap"));
+    return tr;
+  }) : [Object.assign(el("tr"), {innerHTML: '<td colspan="4" class="muted">Sin alertas todavía</td>'})]));
+}
+
+async function refresh() {
+  try {
+    const r = await fetch(`/api/snapshot?hours=${$("hours").value}`);
+    const s = await r.json();
+    if (s.error) throw new Error(s.error);
+    render(s);
+  } catch (e) {
+    $("problems").replaceChildren(el("p", "⚠️ No se pudo leer el estado: " + e, "err"));
+  }
+}
+$("hours").onchange = refresh;
+refresh();
+setInterval(refresh, 60000);
+</script>
+</body>
+</html>
