@@ -68,6 +68,8 @@ a { color: var(--series-1); }
 .leaflet-container { background: var(--surface-0); }
 .stn-label { background: var(--surface-1); color: var(--text-primary); border: 1px solid var(--border);
   border-radius: 4px; padding: 0 4px; font-size: 11px; white-space: nowrap; }
+.home-mark { font-size: 18px; line-height: 26px; text-align: center; background: var(--surface-1);
+  border: 2px solid var(--text-primary); border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .flash-mark { color: var(--flash); font-weight: 700; font-size: 16px; line-height: 16px; text-align: center;
   text-shadow: 0 0 2px var(--surface-1), 0 0 2px var(--surface-1); }
 </style>
@@ -249,8 +251,9 @@ function initMap(s) {
     L.marker(L.latLng(c[0] + r / 111.2, c[1]), {interactive: false,
       icon: L.divIcon({className: "stn-label", html: `${r} km`, iconSize: null})}).addTo(ringLayer);
   }
-  L.circleMarker(c, {radius: 5, color: css("--text-primary"), weight: 2, fillOpacity: 1, fillColor: css("--surface-1")})
-    .bindTooltip(s.location.name).addTo(map);
+  L.marker(c, {zIndexOffset: 1000, keyboard: false,
+    icon: L.divIcon({className: "home-mark", html: "🏠", iconSize: [28, 28], iconAnchor: [14, 14]})})
+    .addTo(map);
   stnLayer = L.layerGroup().addTo(map);
   flashLayer = L.layerGroup().addTo(map);
   loadRadar();
