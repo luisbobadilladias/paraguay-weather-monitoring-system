@@ -1,35 +1,25 @@
 [project]
 name = "weatheralert"
-version = "0.1.0"
-description = "Local severe-weather alerts for Asunción, Paraguay (Open-Meteo, GOES-19 GLM, METAR SGAS, DMH)"
+version = "0.2.0"
+description = "Severe-weather panel for any point in Paraguay: GOES-19 lightning, radar, DMH stations, Open-Meteo forecast"
 readme = "README.md"
-authors = [
-    { name = "Luis Bobadilla", email = "superluis5@gmail.com" }
-]
 requires-python = ">=3.12"
 dependencies = [
-    "boto3>=1.44.21",
+    "fastapi>=0.120.0",
     "h5py>=3.16.0",
     "httpx>=0.29.0",
-    "typer>=0.29.3",
+    "numpy>=2.0",
 ]
 
-[project.scripts]
-weatheralert = "weatheralert.cli:app"
-
-[project.optional-dependencies]
-menubar = [
-    "rumps>=0.4.0",
-]
-
-[build-system]
-requires = ["uv_build>=0.13.12,<0.14.0"]
-build-backend = "uv_build"
+[tool.uv]
+package = false
 
 [dependency-groups]
 dev = [
     "pytest>=9.2.0",
+    "uvicorn>=0.38.0",
 ]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]

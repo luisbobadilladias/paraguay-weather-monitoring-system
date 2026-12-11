@@ -31,7 +31,7 @@ def compass_es(bearing: float) -> str:
 
 
 def destination(lat: float, lon: float, bearing: float, dist_km: float) -> tuple[float, float]:
-    """Point at dist_km along bearing from (lat, lon). Used by tests/fixtures."""
+    """Point at dist_km along bearing from (lat, lon)."""
     d = dist_km / EARTH_RADIUS_KM
     b = np.radians(bearing)
     p1, l1 = np.radians(lat), np.radians(lon)

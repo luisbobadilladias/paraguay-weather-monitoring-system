@@ -3,34 +3,42 @@ from __future__ import annotations
 import copy
 import json
 from datetime import UTC, datetime, timedelta
-from pathlib import Path
 
 import httpx
 import pytest
 
-from weatheralert import dispatch, rules, runner
+from weatheralert import rules
 from weatheralert.config import Config
-from weatheralert.models import Alert, AlertType, Evaluation, Severity
-from weatheralert.obsdb import ObsDB, Observation, StationMeta
+from weatheralert.history import MemoryHistory
+from weatheralert.models import Observation, Severity, StationMeta
+from weatheralert.panel import Hub, build_panel
 from weatheralert.sources import dmh_emas
-from weatheralert.state import State
 
-from conftest import FIXTURES
+from conftest import FIXTURES, HOME
 
 REAL = json.loads((FIXTURES / "emas_2026-12-09T1206Z.json").read_text())
 SEQUENCE = json.loads((FIXTURES / "emas_gust_front_sequence.json").read_text())
-CMN, AIRPORT, UNA, FECOPROD = "0000086217", "0000086218", "0000086216", "4000086218"
+CMN, AIRPORT, UNA, FECOPROD, UCA, PARIRI = (
+    "0000086217", "0000086218", "0000086216", "4000086218", "0000086209", "0000086171",
+)
 
 
-@pytest.fixture
-def db(tmp_path: Path):
-    d = ObsDB.open(tmp_path / "obs.sqlite")
-    yield d
-    d.close()
+class FakeSources:
+    """DMH feed from a payload; every other source answers 404 (fails fast, no retries)."""
+
+    def __init__(self, payload: dict) -> None:
+        self.payload = payload
+
+    def handler(self, request: httpx.Request) -> httpx.Response:
+        if "meteorologia.gov.py" in request.url.host:
+            return httpx.Response(200, json=self.payload)
+        return httpx.Response(404)
 
 
-def client_for(payload: dict) -> httpx.Client:
-    return httpx.Client(transport=httpx.MockTransport(lambda req: httpx.Response(200, json=payload)))
+def make_hub(cfg: Config, fake: FakeSources) -> Hub:
+    cfg.emas.refresh_seconds = 0
+    client = httpx.Client(transport=httpx.MockTransport(fake.handler))
+    return Hub(cfg=cfg, client=client, history=MemoryHistory(timedelta(hours=48)))
 
 
 def render_frame(frame: dict) -> dict:
@@ -53,19 +61,15 @@ def render_frame(frame: dict) -> dict:
 # --------------------------------------------------------------------------- parsing / selection
 
 
-def test_real_feed_station_selection(cfg: Config) -> None:
-    now = datetime(2026, 12, 9, 11, 50, tzinfo=UTC)
-    _, stations = dmh_emas.parse_payload(REAL, cfg, now)
-    by_code = {s.meta.code: s for s in stations}
-    # Within 25 km, nearest first; San Bernardino (28 km) and Bahía Negra are out.
-    assert [s.meta.code for s in stations] == [FECOPROD, AIRPORT, CMN, "0000086209", UNA, "0000086171"]
-    assert [s.meta.code for s in stations if s.fresh] == [CMN]  # 11:40Z obs, 10 min old
-    assert "days old" in by_code[FECOPROD].skip_reason  # last obs Jan 2025
-    assert "stale" in by_code[AIRPORT].skip_reason  # 11:00Z
+def test_parse_real_feed() -> None:
+    feed = dmh_emas.parse_payload(REAL)
+    by_code = {s.meta.code: s for s in feed.stations}
+    assert len(feed.stations) == 9
     cmn = by_code[CMN].latest
     raw = REAL["estaciones"][CMN]["ultima_observacion"]
     assert cmn.wind_kmh == pytest.approx(raw["velocidad_viento"]["valor"] * 3.6)  # m/s -> km/h
     assert cmn.qnh_hpa == raw["presion_qnh"]["valor"]
+    assert by_code["0000086263"].latest is None and by_code["0000086263"].note == "sin datos"
 
 
 def test_value_parsing_edge_cases() -> None:
@@ -79,23 +83,23 @@ def test_value_parsing_edge_cases() -> None:
     assert dmh_emas._number({"valor": "12,5"}) == 12.5
 
 
-def test_no_fresh_station_raises_but_still_stores(cfg: Config, db: ObsDB) -> None:
-    now = datetime(2026, 12, 9, 12, 30, tzinfo=UTC)  # CMN 50 min old (> 45): nothing usable
-    with pytest.raises(RuntimeError, match="freshest is Centro Meteorológico Nacional at 11:40Z"):
-        dmh_emas.fetch(cfg, client_for(REAL), db, now)
-    # Stored: airport, CMN, UCA, UNA. Fecoprod (Jan 2025) and Pariri (Nov 2026) are outside
-    # the 48 h retention and never written.
-    assert db.count() == 4
+def test_panel_picks_stations_by_distance_from_the_point(cfg: Config) -> None:
+    hub = make_hub(cfg, FakeSources(REAL))
+    p = build_panel(hub, *HOME, now=datetime(2026, 12, 9, 11, 50, tzinfo=UTC))
+    # Within 25 km, nearest first; San Bernardino (28 km) and the Chaco station are out.
+    assert [s["code"] for s in p["stations"]] == [FECOPROD, AIRPORT, CMN, UCA, UNA, PARIRI]
+    assert [s["code"] for s in p["stations"] if not s["stale"]] == [CMN]  # 11:40Z obs, 10 min old
+    assert p["stations_note"] == ""
+    assert p["sources"]["estaciones"]["ok"] and not p["sources"]["rayos"]["ok"]  # others failed, page still renders
+    assert p["forecast"]["error"]
 
 
-def test_dedupe_and_retention(cfg: Config, db: ObsDB) -> None:
-    now = datetime(2026, 12, 9, 11, 50, tzinfo=UTC)
-    r1 = dmh_emas.fetch(cfg, client_for(REAL), db, now)
-    r2 = dmh_emas.fetch(cfg, client_for(REAL), db, now + timedelta(minutes=3))
-    assert r1.new_rows == 4 and r2.new_rows == 0
-    assert db.count() == 4
-    assert db.prune(now + timedelta(hours=48, minutes=1), timedelta(hours=48)) >= 1
-    assert all(o.obs_time >= now - timedelta(minutes=10) for o in db.series([CMN], now - timedelta(days=9))[CMN])
+def test_panel_far_from_stations_shows_nearest_without_alerting(cfg: Config) -> None:
+    hub = make_hub(cfg, FakeSources(REAL))
+    p = build_panel(hub, -23.4, -57.4, now=datetime(2026, 12, 9, 11, 50, tzinfo=UTC))  # Concepción
+    assert len(p["stations"]) == 3 and all(s["dist_km"] > 25 for s in p["stations"])
+    assert "más cercanas" in p["stations_note"]
+    assert not any(a["key"] == "NOW" for a in p["alerts"])
 
 
 # --------------------------------------------------------------------------- rules
@@ -118,7 +122,6 @@ SINCE = datetime(2026, 12, 8, 19, 0, tzinfo=UTC)
 
 
 def test_temperature_drop_alone_is_not_a_gust_front(cfg: Config) -> None:
-    # Rain-cooled but calm, steady pressure: no gust-front signature.
     s = _series([(0, 30.0, 1005.0, 5, 0), (10, 25.0, 1005.4, 8, 0)])
     assert rules.station_events(_meta(), s, cfg, SINCE) == []
 
@@ -130,7 +133,6 @@ def test_gust_front_by_pressure_or_wind_spike(cfg: Config) -> None:
     by_wind = _series([(0, 30.0, 1005.0, 5, 0), (10, 26.0, 1005.2, 35, 0)])
     [ev] = rules.station_events(_meta(), by_wind, cfg, SINCE)
     assert ev.kind == "gust_front" and "viento 5→35 km/h" in ev.text
-    # A drop spread over more than the 15-min window doesn't count.
     slow = _series([(0, 30.0, 1005.0, 5, 0), (20, 25.0, 1007.0, 10, 0)])
     assert rules.station_events(_meta(), slow, cfg, SINCE) == []
 
@@ -146,8 +148,7 @@ def test_gust_front_by_pressure_or_wind_spike(cfg: Config) -> None:
 )
 def test_rain_rate(cfg: Config, rains: list[float], expected: Severity | None) -> None:
     s = _series([(10 * i, 25.0, 1005.0, 5, r) for i, r in enumerate(rains)])
-    last = s[-1].obs_time
-    events = rules.station_events(_meta(), s, cfg, last)
+    events = rules.station_events(_meta(), s, cfg, s[-1].obs_time)
     assert (max(e.severity for e in events) if events else None) == expected
 
 
@@ -160,72 +161,35 @@ def test_sustained_wind_thresholds(cfg: Config) -> None:
 # --------------------------------------------------------------------------- end-to-end sequence
 
 
-def test_gust_front_sequence_end_to_end(cfg: Config, db: ObsDB) -> None:
-    """Feed frames every 10 min through fetch -> SQLite -> rules -> dispatch."""
-    state = State()
-    timeline = []
+def test_gust_front_sequence_end_to_end(cfg: Config) -> None:
+    """Feed frames every 10 min through Hub -> history -> rules -> panel JSON."""
+    fake = FakeSources(REAL)
+    hub = make_hub(cfg, fake)
+    timeline = {}
     for frame in SEQUENCE["frames"]:
+        fake.payload = render_frame(frame)
         now = datetime.fromisoformat(frame["utc"]) + timedelta(minutes=3)  # feed delay
-        reading = dmh_emas.fetch(cfg, client_for(render_frame(frame)), db, now)
-        assert {s.meta.code for s in reading.fresh} == set(SEQUENCE["stations"])
-        ev = rules.evaluate_emas(reading, cfg, now)
-        p = dispatch.plan([ev], [], set(), state, now, cfg)
-        for a in p.send:
-            dispatch.mark_sent(a, state, now)
-        timeline.append((f"{now:%H:%M}", ev, p.send))
+        p = build_panel(hub, *HOME, now=now)
+        assert {s["code"] for s in p["stations"] if not s["stale"]} == set(SEQUENCE["stations"])
+        now_alert = next((a for a in p["alerts"] if a["key"] == "NOW"), None)
+        timeline[f"{now:%H:%M}"] = now_alert
 
-    rule = {t: (ev.alert.severity if ev.alert else None) for t, ev, _ in timeline}
-    assert rule == {
+    assert {t: (a["severity"] if a else None) for t, a in timeline.items()} == {
         "20:03": None,
         "20:13": None,
-        "20:23": Severity.WARNING,  # CMN gust front + 54 km/h
-        "20:33": Severity.SEVERE,  # airport gust front 10 min later: 2 stations -> escalate
-        "20:43": Severity.SEVERE,  # CMN 7.5 mm/10 min = 45 mm/h (raudales)
-        "20:53": Severity.SEVERE,  # 20:40 event still within the 20-min freshness window
+        "20:23": "warning",  # CMN gust front + 54 km/h
+        "20:33": "severe",  # airport gust front 10 min later: 2 stations -> escalate
+        "20:43": "severe",  # CMN 7.5 mm/10 min = 45 mm/h (raudales)
+        "20:53": "severe",  # earlier events still within the freshness window
     }
-    sent = [(t, a.severity) for t, _, s in timeline for a in s]
-    assert sent == [("20:23", Severity.WARNING), ("20:33", Severity.SEVERE)]  # then cooldown
-
-    first = timeline[2][1].alert
-    assert first.message == (
-        "EMAs DMH: Centro Meteorológico Nacional (8 km) 20:20Z: "
+    assert timeline["20:23"]["message"] == (
+        "EMAs DMH: Centro Meteorológico Nacional (8 km) 17:20: "  # local time (UTC-3)
         "frente de ráfagas (−5.7 °C, +2.2 hPa, viento 13→54 km/h en 10 min); viento sostenido 54 km/h"
     )
-    multi = timeline[3][1].alert
-    assert multi.message.startswith("EMAs DMH: 2 estaciones a la vez — ")
-    assert "Aeropuerto Internacional Silvio Pettirossi" not in multi.message  # name is shortened
-    assert "Aeropuerto Internacional Silvio…" in multi.message and "viento 7→40 km/h" in multi.message
-    assert "lluvia torrencial, riesgo de raudales (7.5 mm en 10 min ≈ 45 mm/h; 12 mm en 1 h)" in timeline[4][1].alert.message
-    # 6 frames x 3 stations. The template's other stations are either too old or (UCA, 02:30Z
-    # on Dec 9) in the future relative to these Dec-8 frames, so they're skipped, not stored.
-    assert db.count() == 18
-
-
-def test_now_alerts_from_metar_and_emas_merge(cfg: Config) -> None:
-    t = datetime(2026, 12, 8, 20, 30, tzinfo=UTC)
-    metar = Evaluation(AlertType.NOW, True, Alert(AlertType.NOW, Severity.WARNING, "⛈️", "SGAS 20:30Z: Tormenta eléctrica"))
-    emas = Evaluation(AlertType.NOW, True, Alert(AlertType.NOW, Severity.SEVERE, "⛈️", "EMAs DMH: CMN ..."))
-    p = dispatch.plan([metar, emas], [], set(), State(), t, cfg)
-    [a] = p.send
-    assert a.severity == Severity.SEVERE
-    assert a.message == "EMAs DMH: CMN ... · SGAS 20:30Z: Tormenta eléctrica"
-
-
-def test_dry_run_never_writes_the_db(cfg: Config, monkeypatch) -> None:
-    for name in ("openmeteo", "glm", "metar"):
-        getattr(cfg, name).enabled = False
-    frame = SEQUENCE["frames"][0]
-    now = datetime.fromisoformat(frame["utc"]) + timedelta(minutes=3)
-
-    class Resp:
-        def json(self) -> dict:
-            return render_frame(frame)
-
-    monkeypatch.setattr(dmh_emas, "http_get", lambda client, url, **kw: Resp())
-    report = runner.run_once(cfg, dry_run=True, now=now)
-    assert [o.ok for o in report.outcomes] == [True]
-    assert not cfg.obs_db_path.exists()
-    runner.run_once(cfg, dry_run=False, now=now)
-    db = ObsDB.open(cfg.obs_db_path)
-    assert db.count() == 3
-    db.close()
+    multi = timeline["20:33"]["message"]
+    assert multi.startswith("EMAs DMH: 2 estaciones a la vez — ")
+    assert "Aeropuerto Internacional Silvio…" in multi and "viento 7→40 km/h" in multi
+    assert "lluvia torrencial, riesgo de raudales (7.5 mm en 10 min ≈ 45 mm/h; 12 mm en 1 h)" in timeline["20:43"]["message"]
+    # History kept the whole sequence (6 frames x 3 stations) for the charts.
+    series = hub.history.series(SEQUENCE["stations"], datetime(2026, 12, 8, tzinfo=UTC))
+    assert sum(len(v) for v in series.values()) == 18

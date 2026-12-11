@@ -3,7 +3,9 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>weatheralert · panel</title>
+<title>Tormentas Paraguay · rayos, radar y alertas</title>
+<meta name="description" content="Rayos en tiempo real (GOES-19), radar, estaciones de la DMH y pronóstico para cualquier punto de Paraguay.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⛈️</text></svg>">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
@@ -45,10 +47,15 @@ h2 { font-size: 14px; margin: 0 0 8px; font-weight: 600; }
 .card { background: var(--surface-1); border: 1px solid var(--border); border-radius: 10px; padding: 12px; min-width: 0; }
 section { margin-top: 12px; }
 #map { height: 520px; border-radius: 8px; }
+#map.picking { cursor: crosshair; }
 .chart { position: relative; height: 200px; }
-.radar-bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
-button, select { font: inherit; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--border);
-  border-radius: 6px; padding: 3px 10px; cursor: pointer; }
+.bar { display: flex; gap: 8px; align-items: center; margin-top: 8px; flex-wrap: wrap; }
+.locbar { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 12px; }
+button, select, input[type=text] { font: inherit; color: var(--text-primary); background: var(--surface-0); border: 1px solid var(--border);
+  border-radius: 6px; padding: 3px 10px; }
+button, select { cursor: pointer; }
+button.on { background: var(--series-1); color: #fff; border-color: var(--series-1); }
+input[type=text] { width: 190px; cursor: text; }
 input[type=range] { width: 120px; }
 ul.plain { list-style: none; padding: 0; margin: 0; }
 ul.plain li { padding: 4px 0; border-bottom: 1px solid var(--grid); }
@@ -72,70 +79,85 @@ a { color: var(--series-1); }
   border: 2px solid var(--text-primary); border-radius: 50%; box-shadow: 0 1px 4px rgba(0,0,0,.4); }
 .flash-mark { color: var(--flash); font-weight: 700; font-size: 16px; line-height: 16px; text-align: center;
   text-shadow: 0 0 2px var(--surface-1), 0 0 2px var(--surface-1); }
+footer { margin-top: 12px; }
 </style>
 </head>
 <body>
 <div class="viz-root">
   <header>
-    <h1 id="title">weatheralert</h1>
+    <h1>⛈️ Tormentas Paraguay</h1>
     <span id="level" class="badge"></span>
-    <span id="header" class="muted"></span>
     <span id="refreshed" class="muted"></span>
   </header>
+
+  <div class="locbar">
+    <b>Tu punto:</b> <span id="coords" class="muted"></span>
+    <button id="geo">📍 Usar mi ubicación</button>
+    <button id="pick">🗺️ Elegir en el mapa</button>
+    <form id="coord-form" style="display:contents">
+      <input id="coord-input" type="text" placeholder="-25.28, -57.63" aria-label="Coordenadas (latitud, longitud)">
+      <button type="submit">Ir</button>
+    </form>
+    <button id="notify">🔔 Avisarme en este navegador</button>
+  </div>
   <div id="problems"></div>
 
   <div class="grid top">
     <div class="card">
       <h2>Radar, rayos (GOES-19 GLM) y estaciones</h2>
       <div id="map"></div>
-      <div class="radar-bar">
+      <div class="bar">
         <button id="play">⏸ Pausa</button>
         <span id="frame-time" class="muted">radar: cargando…</span>
         <label class="muted">opacidad <input id="opacity" type="range" min="0.2" max="1" step="0.1" value="0.7"></label>
         <label class="muted"><input id="coverage" type="checkbox"> cobertura del radar</label>
       </div>
       <p class="muted" style="margin:6px 0 0">
-        Radar: composición RainViewer (10 min). Paraguay no tiene radar propio operativo; Asunción
-        queda en el borde de la cobertura, así que una tormenta puede verse débil o no verse: los
-        rayos GLM no dependen de eso. ✕ = rayo (más opaco = más reciente).
+        Radar: composición RainViewer (10 min). Paraguay no tiene radar propio operativo y buena parte
+        del país queda fuera o en el borde de la cobertura (activá «cobertura del radar»), así que una
+        tormenta puede verse débil o no verse: los rayos del satélite no dependen de eso.
+        ✕ = rayo de los últimos 30 min (más opaco = más reciente).
       </p>
     </div>
     <div class="grid" style="align-content:start">
-      <div class="card"><h2>Alertas activas</h2><ul id="alerts" class="plain"></ul></div>
+      <div class="card"><h2>Alertas para tu punto</h2><ul id="alerts" class="plain"></ul></div>
       <div class="card"><h2>Fuentes</h2><ul id="sources" class="plain"></ul></div>
       <div class="card">
         <h2>Radares y satélite en vivo</h2>
         <ul class="plain">
           <li><a href="https://www.smn.gob.ar/radar" target="_blank" rel="noopener">SMN Argentina</a>
-            <span class="muted">— elegí <b>Resistencia</b> (~285 km) o <b>Mosaico Norte</b>: el radar real más cercano</span></li>
-          <li><a href="https://www.rainviewer.com/map.html?loc=-25.26,-57.58,8" target="_blank" rel="noopener">RainViewer</a>
-            <span class="muted">— el mismo radar del mapa, con pronóstico inmediato</span></li>
-          <li><a href="https://www.windy.com/-Radar-radar?radar,-25.26,-57.58,8" target="_blank" rel="noopener">Windy radar + rayos</a></li>
+            <span class="muted">— radares de Resistencia, Corrientes, Posadas y Mosaico Norte</span></li>
+          <li><a id="link-rainviewer" href="https://www.rainviewer.com/map.html" target="_blank" rel="noopener">RainViewer</a>
+            <span class="muted">— el mismo radar del mapa</span></li>
+          <li><a id="link-windy" href="https://www.windy.com/-Radar-radar" target="_blank" rel="noopener">Windy radar + rayos</a></li>
           <li><a href="https://www.star.nesdis.noaa.gov/GOES/sector.php?sat=G19&sector=ssa" target="_blank" rel="noopener">GOES-19 Sudamérica sur</a>
             <span class="muted">— satélite cada 10 min (GeoColor, Sandwich)</span></li>
+          <li><a href="https://www.meteorologia.gov.py/" target="_blank" rel="noopener">DMH Paraguay</a>
+            <span class="muted">— avisos oficiales</span></li>
         </ul>
       </div>
     </div>
   </div>
 
   <section class="card">
-    <h2>Rayos: distancia a <span class="loc"></span> en el tiempo</h2>
+    <h2>Rayos: distancia a tu punto en el tiempo</h2>
     <p class="muted" style="margin:0 0 8px">Puntos que bajan = la tormenta se acerca. Líneas punteadas: anillos de alerta.</p>
     <div class="chart" style="height:220px"><canvas id="c-flashes"></canvas></div>
-    <p id="flash-empty" class="muted" hidden>Sin rayos en 100 km en la ventana guardada.</p>
+    <p id="flash-empty" class="muted" hidden>Sin rayos a menos de 100 km en los últimos 30 min.</p>
   </section>
 
   <section class="card">
-    <h2>Estaciones automáticas DMH cercanas</h2>
+    <h2>Estaciones automáticas de la DMH</h2>
     <div class="filters">
       <label class="muted">Período
         <select id="hours"><option>6</option><option>12</option><option selected>24</option><option>48</option></select> h
       </label>
       <div id="stn-legend" class="legend"></div>
     </div>
-    <p id="stn-empty" class="muted" hidden>Sin lecturas guardadas todavía: el servidor de la DMH no responde
-      desde la instalación (ver «Fuentes»). Los gráficos aparecen con la primera lectura.</p>
+    <p id="stn-note" class="muted" hidden></p>
+    <p id="stn-empty" class="muted" hidden>Sin lecturas de estaciones: el servidor de la DMH no responde (ver «Fuentes»).</p>
     <div id="stn-body">
+    <p id="stn-history" class="muted" hidden></p>
     <div class="grid quad">
       <div><h2 class="muted">Temperatura (°C)</h2><div class="chart"><canvas id="c-temp"></canvas></div></div>
       <div><h2 class="muted">Presión QNH (hPa)</h2><div class="chart"><canvas id="c-qnh"></canvas></div></div>
@@ -149,7 +171,7 @@ a { color: var(--series-1); }
   </section>
 
   <section class="card">
-    <h2>Pronóstico Open-Meteo (próximas horas)</h2>
+    <h2>Pronóstico Open-Meteo para tu punto (próximas 24 h)</h2>
     <p id="fc-error" class="err" hidden></p>
     <div class="grid tri">
       <div><h2 class="muted">CAPE (J/kg)</h2><div class="chart"><canvas id="c-cape"></canvas></div></div>
@@ -159,11 +181,22 @@ a { color: var(--series-1); }
   </section>
 
   <section class="card">
-    <h2>Historial de alertas</h2>
-    <table><thead><tr><th>Hora</th><th>Nivel</th><th>Alerta</th><th>Entrega</th></tr></thead>
+    <h2>Alertas desde que abriste la página</h2>
+    <table><thead><tr><th>Hora</th><th>Nivel</th><th>Alerta</th></tr></thead>
       <tbody id="history"></tbody></table>
   </section>
-  <p class="muted">Se actualiza solo cada minuto. Datos: Open-Meteo, NOAA GOES-19 GLM, DMH Paraguay, RainViewer, Esri / © OpenStreetMap.</p>
+
+  <footer class="muted">
+    <p>Se actualiza solo cada minuto. Las alertas son automáticas y orientativas: ante un aviso oficial,
+      seguí las indicaciones de la <a href="https://www.meteorologia.gov.py/" target="_blank" rel="noopener">DMH</a>.
+      Tu ubicación no se guarda en ningún servidor: queda en este navegador y en la dirección de la página.</p>
+    <p>Datos: rayos <a href="https://registry.opendata.aws/noaa-goes/" target="_blank" rel="noopener">NOAA GOES-19 GLM</a>;
+      <a href="https://www.rainviewer.com/" target="_blank" rel="noopener">Weather data by RainViewer</a>;
+      estaciones <a href="https://www.meteorologia.gov.py/emas/" target="_blank" rel="noopener">DMH Paraguay</a>;
+      pronóstico <a href="https://open-meteo.com/" target="_blank" rel="noopener">Weather data by Open-Meteo.com</a>
+      (<a href="https://creativecommons.org/licenses/by/4.0/" target="_blank" rel="noopener">CC BY 4.0</a>);
+      mapa Esri, HERE, Garmin, © OpenStreetMap.</p>
+  </footer>
 </div>
 
 <script>
@@ -175,11 +208,85 @@ const LEVELS = {
   null: ["--good", "✓", "Sin alertas"], info: ["--good", "ℹ️", "Info"],
   warning: ["--warning", "⚡", "Aviso"], severe: ["--critical", "⛈️", "Severo"],
 };
-let TZ = "America/Asuncion";
+const RANK = {null: 0, info: 1, warning: 2, severe: 3};
+const TZ = "America/Asuncion";
+const PY = {latMin: -27.62, latMax: -19.28, lonMin: -62.66, lonMax: -54.24};
+const DEFAULT = {lat: -25.2637, lon: -57.5759};
 const fmtTime = ms => new Intl.DateTimeFormat("es-PY", {timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: false}).format(ms);
 const fmtDay = ms => new Intl.DateTimeFormat("es-PY", {timeZone: TZ, day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false}).format(ms);
 const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
 const $ = id => document.getElementById(id);
+const escapeHtml = t => t.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+
+// ------------------------------------------------------------------ the point
+// Kept in the URL (shareable) and in localStorage (remembered); never sent anywhere but our API.
+const inParaguay = p => p && p.lat >= PY.latMin && p.lat <= PY.latMax && p.lon >= PY.lonMin && p.lon <= PY.lonMax;
+function initialPoint() {
+  const q = new URLSearchParams(location.search);
+  const fromUrl = {lat: parseFloat(q.get("lat")), lon: parseFloat(q.get("lon"))};
+  if (inParaguay(fromUrl)) return fromUrl;
+  try { const saved = JSON.parse(localStorage.getItem("point")); if (inParaguay(saved)) return saved; } catch {}
+  return {...DEFAULT};
+}
+let point = initialPoint();
+function setPoint(p, why) {
+  if (!inParaguay(p)) { showProblem(`Ese punto está fuera de Paraguay (${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}).`); return; }
+  point = {lat: +p.lat.toFixed(4), lon: +p.lon.toFixed(4)};
+  localStorage.setItem("point", JSON.stringify(point));
+  history.replaceState(null, "", `?lat=${point.lat}&lon=${point.lon}`);
+  seen.clear();  // a new place starts a new alert episode
+  placePoint(true);
+  refresh();
+}
+function showProblem(text) { $("problems").replaceChildren(el("p", "⚠️ " + text, "err")); }
+
+$("geo").onclick = () => {
+  if (!navigator.geolocation) return showProblem("Este navegador no permite obtener la ubicación.");
+  $("geo").textContent = "📍 Buscando…";
+  navigator.geolocation.getCurrentPosition(
+    pos => { $("geo").textContent = "📍 Usar mi ubicación"; setPoint({lat: pos.coords.latitude, lon: pos.coords.longitude}); },
+    err => { $("geo").textContent = "📍 Usar mi ubicación"; showProblem("No se pudo obtener tu ubicación: " + err.message); },
+    {enableHighAccuracy: false, timeout: 15000, maximumAge: 300000});
+};
+let picking = false;
+$("pick").onclick = () => { picking = !picking; $("pick").classList.toggle("on", picking); $("map").classList.toggle("picking", picking);
+  $("pick").textContent = picking ? "🗺️ Tocá el mapa…" : "🗺️ Elegir en el mapa"; };
+$("coord-form").onsubmit = e => {
+  e.preventDefault();
+  const m = $("coord-input").value.match(/(-?\d+(?:[.,]\d+)?)\s*[,;\s]\s*(-?\d+(?:[.,]\d+)?)/);
+  if (!m) return showProblem("Escribí latitud y longitud, por ejemplo: -25.28, -57.63");
+  setPoint({lat: parseFloat(m[1].replace(",", ".")), lon: parseFloat(m[2].replace(",", "."))});
+};
+
+// ------------------------------------------------------------------ browser notifications
+// Only while this tab is open: there is no server push.
+const seen = new Map();  // alert key -> highest severity already announced
+const sessionLog = [];
+function updateNotifyButton() {
+  const b = $("notify");
+  if (!("Notification" in window)) { b.hidden = true; return; }
+  const p = Notification.permission;
+  b.classList.toggle("on", p === "granted");
+  b.textContent = p === "granted" ? "🔔 Avisos activados (con la pestaña abierta)" : p === "denied" ? "🔕 Avisos bloqueados en el navegador" : "🔔 Avisarme en este navegador";
+}
+$("notify").onclick = async () => { if (Notification.permission === "default") await Notification.requestPermission(); updateNotifyButton(); };
+function announce(alerts, now) {
+  const active = new Set();
+  for (const a of alerts) {
+    active.add(a.key);
+    const before = seen.get(a.key) || 0;
+    if (RANK[a.severity] > before) {
+      sessionLog.unshift({at: now, ...a});
+      if (before === 0 || RANK[a.severity] >= 2) notifyBrowser(a);
+    }
+    seen.set(a.key, Math.max(before, RANK[a.severity]));
+  }
+  for (const k of [...seen.keys()]) if (!active.has(k)) seen.delete(k);  // condition over: next one is news again
+}
+function notifyBrowser(a) {
+  if (!("Notification" in window) || Notification.permission !== "granted" || RANK[a.severity] < 2) return;
+  try { new Notification(a.title, {body: a.message, tag: a.key, renotify: true}); } catch {}
+}
 
 // ------------------------------------------------------------------ charts
 Chart.defaults.locale = "es-PY";
@@ -206,7 +313,7 @@ function timeChart(id, type, datasets, opts = {}) {
     data: {datasets},
     options: {
       animation: false, maintainAspectRatio: false, parsing: false, normalized: true,
-      interaction: {mode: type === "scatter" ? "nearest" : "nearest", axis: "x", intersect: false},
+      interaction: {mode: "nearest", axis: "x", intersect: false},
       plugins: {
         legend: {display: false},
         tooltip: {
@@ -237,28 +344,39 @@ const refLine = (label, y, xmin, xmax) => ({
 });
 
 // ------------------------------------------------------------------ map
-let map, flashLayer, stnLayer, ringLayer, radarLayers = [], radarFrames = [], frameIdx = 0, playing = true, coverage;
-function initMap(s) {
-  const c = [s.location.lat, s.location.lon];
-  map = L.map("map", {zoomControl: true, scrollWheelZoom: false}).setView(c, 8);
+let map, flashLayer, stnLayer, ringLayer, homeMarker, radarLayers = [], radarFrames = [], frameIdx = 0, playing = true, coverage;
+const RINGS = [20, 50, 100];
+function initMap() {
+  map = L.map("map", {zoomControl: true, scrollWheelZoom: false}).setView([point.lat, point.lon], 8);
   const esri = dark ? "Dark_Gray" : "Light_Gray";
   const base = n => `https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_${esri}_${n}/MapServer/tile/{z}/{y}/{x}`;
   L.tileLayer(base("Base"), {attribution: "Esri, HERE, Garmin, © OpenStreetMap", maxNativeZoom: 16, maxZoom: 12}).addTo(map);
   L.tileLayer(base("Reference"), {maxNativeZoom: 16, maxZoom: 12, zIndex: 650, pane: "overlayPane"}).addTo(map);
+  L.rectangle([[PY.latMin, PY.lonMin], [PY.latMax, PY.lonMax]], {color: css("--text-secondary"), weight: 1, fill: false, opacity: 0.25, interactive: false}).addTo(map);
   ringLayer = L.layerGroup().addTo(map);
-  for (const r of s.rings_km) {
+  stnLayer = L.layerGroup().addTo(map);
+  flashLayer = L.layerGroup().addTo(map);
+  map.on("click", e => { if (!picking) return; $("pick").click(); setPoint({lat: e.latlng.lat, lon: e.latlng.lng}); });
+  placePoint(false);
+  loadRadar();
+  setInterval(loadRadar, 5 * 60 * 1000);
+  setInterval(() => { if (playing && radarLayers.length) showFrame((frameIdx + 1) % radarLayers.length); }, 700);
+}
+function placePoint(pan) {
+  const c = [point.lat, point.lon];
+  ringLayer.clearLayers();
+  for (const r of RINGS) {
     L.circle(c, {radius: r * 1000, color: css("--text-secondary"), weight: 1, fill: false, dashArray: "4 4", interactive: false}).addTo(ringLayer);
     L.marker(L.latLng(c[0] + r / 111.2, c[1]), {interactive: false,
       icon: L.divIcon({className: "stn-label", html: `${r} km`, iconSize: null})}).addTo(ringLayer);
   }
-  L.marker(c, {zIndexOffset: 1000, keyboard: false,
-    icon: L.divIcon({className: "home-mark", html: "🏠", iconSize: [28, 28], iconAnchor: [14, 14]})})
-    .addTo(map);
-  stnLayer = L.layerGroup().addTo(map);
-  flashLayer = L.layerGroup().addTo(map);
-  loadRadar();
-  setInterval(loadRadar, 5 * 60 * 1000);
-  setInterval(() => { if (playing && radarLayers.length) showFrame((frameIdx + 1) % radarLayers.length); }, 700);
+  if (homeMarker) map.removeLayer(homeMarker);
+  homeMarker = L.marker(c, {zIndexOffset: 1000, keyboard: false,
+    icon: L.divIcon({className: "home-mark", html: "🏠", iconSize: [28, 28], iconAnchor: [14, 14]})}).addTo(map);
+  if (pan) map.setView(c, Math.max(map.getZoom(), 8));
+  $("coords").textContent = `${point.lat.toFixed(4)}, ${point.lon.toFixed(4)}`;
+  $("link-rainviewer").href = `https://www.rainviewer.com/map.html?loc=${point.lat},${point.lon},8`;
+  $("link-windy").href = `https://www.windy.com/-Radar-radar?radar,${point.lat},${point.lon},8`;
 }
 async function loadRadar() {
   try {
@@ -267,7 +385,8 @@ async function loadRadar() {
     radarLayers.forEach(l => map.removeLayer(l));
     radarFrames = frames;
     radarLayers = frames.map(f => L.tileLayer(`${r.host}${f.path}/256/{z}/{x}/{y}/2/1_1.png`, {
-      opacity: 0, maxNativeZoom: 7, maxZoom: 12, zIndex: 300, attribution: "RainViewer",
+      opacity: 0, maxNativeZoom: 7, maxZoom: 12, zIndex: 300,
+      attribution: '<a href="https://www.rainviewer.com/" target="_blank" rel="noopener">RainViewer</a>',
     }).addTo(map));
     if (coverage) map.removeLayer(coverage);
     coverage = L.tileLayer(`${r.host}/v2/coverage/0/256/{z}/{x}/{y}/0/0_0.png`, {opacity: 0.35, maxNativeZoom: 7, maxZoom: 12, zIndex: 200});
@@ -291,33 +410,30 @@ $("coverage").onchange = e => { if (!coverage) return; e.target.checked ? covera
 
 // ------------------------------------------------------------------ render
 function render(s) {
-  TZ = s.location.timezone;
-  document.querySelectorAll(".loc").forEach(e => e.textContent = s.location.name);
-  $("title").textContent = `weatheralert · ${s.location.name}`;
-  const [col, icon, label] = LEVELS[s.run.level] || LEVELS.null;
+  const [col, icon, label] = LEVELS[s.level] || LEVELS.null;
   const badge = $("level"); badge.replaceChildren();
   const dot = el("i", null, "dot"); dot.style.background = css(col);
   badge.append(dot, el("span", `${icon} ${label}`));
-  $("header").textContent = s.run.header || "";
-  $("refreshed").textContent = `panel ${fmtTime(Date.now())}`;
-  $("problems").replaceChildren(...s.run.problems.map(p => el("p", "⚠️ " + p, "err")));
+  $("refreshed").textContent = `actualizado ${fmtTime(Date.now())}`;
+  document.title = `${s.level ? icon + " " : ""}Tormentas Paraguay`;
+  $("problems").replaceChildren();
 
-  $("alerts").replaceChildren(...(s.run.alerts.length ? s.run.alerts.map(a => {
+  $("alerts").replaceChildren(...(s.alerts.length ? s.alerts.map(a => {
     const li = el("li"); li.append(el("span", `${(LEVELS[a.severity] || LEVELS.null)[2]} · `, "alert-sev"), el("span", `${a.title} — ${a.message}`));
     return li;
   }) : [el("li", "Sin alertas activas", "muted")]));
-  $("sources").replaceChildren(...Object.entries(s.run.sources).map(([n, src]) => {
+  $("sources").replaceChildren(...Object.entries(s.sources).map(([n, src]) => {
     const li = el("li"); li.append(el("b", `${src.ok ? "✓" : "✗"} ${n} `));
-    li.append(el("span", src.ok ? src.summary : `${src.error} (${src.failures} seguidas)`, src.ok ? "muted" : "err"));
+    li.append(el("span", src.ok ? src.summary : src.error, src.ok ? "muted" : "err"));
     return li;
   }));
 
-  if (!map) initMap(s);
+  announce(s.alerts, s.now);
   renderMap(s);
   renderFlashes(s);
   renderStations(s);
   renderForecast(s);
-  renderHistory(s);
+  renderHistory();
 }
 
 function renderMap(s) {
@@ -329,15 +445,13 @@ function renderMap(s) {
   }
   s.stations.forEach((st, i) => {
     L.circleMarker([st.lat, st.lon], {radius: 6, weight: 2, color: css("--surface-1"), fillColor: SERIES[i % 8], fillOpacity: 1})
-      .bindTooltip(`${st.name} · ${st.dist_km} km${st.stale ? " (desactualizada)" : ""}<br>${escapeHtml(st.text)}`).addTo(stnLayer);
+      .bindTooltip(`${escapeHtml(st.name)} · ${st.dist_km} km${st.stale ? " (desactualizada)" : ""}<br>${escapeHtml(st.text)}`).addTo(stnLayer);
   });
 }
-const escapeHtml = t => t.replace(/[&<>"]/g, c => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 
 function renderFlashes(s) {
-  const has = s.flashes.length > 0;
-  $("flash-empty").hidden = has;
-  const xmax = s.now, xmin = Math.min(s.now - 30 * 60000, ...s.flashes.map(f => f.t));
+  $("flash-empty").hidden = s.flashes.length > 0;
+  const xmax = s.now, xmin = s.now - 30 * 60000;
   const ds = [{
     label: "rayo", data: s.flashes.map(f => ({x: f.t, y: f.dist_km})),
     backgroundColor: css("--series-1"), borderColor: css("--surface-1"), borderWidth: 1, pointRadius: 4, pointHoverRadius: 6,
@@ -347,15 +461,22 @@ function renderFlashes(s) {
 
 function renderStations(s) {
   const legend = $("stn-legend"); legend.replaceChildren();
-  const hasStations = s.stations.length > 0;
-  $("stn-empty").hidden = hasStations;
-  $("stn-body").hidden = !hasStations;
-  if (!hasStations) return;
+  const has = s.stations.length > 0;
+  $("stn-empty").hidden = has || !s.sources.estaciones || s.sources.estaciones.ok;
+  $("stn-body").hidden = !has;
+  $("stn-note").hidden = !s.stations_note; $("stn-note").textContent = s.stations_note;
+  if (!has) return;
+  const points = Object.values(s.series).reduce((n, ser) => n + ser.t.length, 0);
+  const hist = $("stn-history");
+  hist.hidden = points > s.stations.length * 3;
+  hist.textContent = "Historial corto: la DMH solo publica la última lectura de cada estación y este sitio "
+    + "va guardando las siguientes a medida que llegan, así que los gráficos se completan con el tiempo.";
   s.stations.forEach((st, i) => { const sp = el("span"); const sw = el("i"); sw.style.background = SERIES[i % 8]; sp.append(sw, el("span", st.name)); legend.append(sp); });
   const xmax = s.now, xmin = s.now - s.hours * 3600000;
   const lines = key => s.stations.map((st, i) => {
     const ser = s.series[st.code] || {t: []};
     return {label: st.name, borderColor: SERIES[i % 8], backgroundColor: SERIES[i % 8], spanGaps: 30 * 60000,
+            pointRadius: ser.t.length < 3 ? 3 : 0,
             data: ser.t.map((t, k) => ({x: t, y: ser[key][k]})).filter(p => p.y != null)};
   });
   const th = s.thresholds;
@@ -388,27 +509,33 @@ function renderForecast(s) {
     borderRadius: {topLeft: 4, topRight: 4}, barPercentage: 0.8, categoryPercentage: 1}], {unit: " mm", zero: true, ymax: 5, xmin: xmin - 1800000, xmax: xmax + 1800000});
 }
 
-function renderHistory(s) {
-  $("history").replaceChildren(...(s.history.length ? s.history.map(h => {
+function renderHistory() {
+  $("history").replaceChildren(...(sessionLog.length ? sessionLog.slice(0, 50).map(h => {
     const tr = el("tr");
     const lvl = LEVELS[h.severity] || LEVELS.null;
-    const deliv = h.suppressed ? "silenciada" : (h.via?.length ? h.via.join(", ") : "no entregada");
-    tr.append(el("td", fmtDay(Date.parse(h.at)), "num"), el("td", `${lvl[1]} ${lvl[2]}`, "nowrap"), el("td", `${h.title} — ${h.message}`), el("td", deliv, "muted nowrap"));
+    tr.append(el("td", fmtDay(h.at), "num"), el("td", `${lvl[1]} ${lvl[2]}`, "nowrap"), el("td", `${h.title} — ${h.message}`));
     return tr;
-  }) : [Object.assign(el("tr"), {innerHTML: '<td colspan="4" class="muted">Sin alertas todavía</td>'})]));
+  }) : [Object.assign(el("tr"), {innerHTML: '<td colspan="3" class="muted">Sin alertas todavía</td>'})]));
 }
 
+let inflight = 0;
 async function refresh() {
+  const my = ++inflight;
+  // Rounded to ~1 km: better cache hits for everyone, and no more precision than the data has.
+  const url = `/api/panel?lat=${point.lat.toFixed(2)}&lon=${point.lon.toFixed(2)}&hours=${$("hours").value}`;
   try {
-    const r = await fetch(`/api/snapshot?hours=${$("hours").value}`);
+    const r = await fetch(url);
     const s = await r.json();
-    if (s.error) throw new Error(s.error);
+    if (my !== inflight) return;  // a newer request (other point) superseded this one
+    if (!r.ok || s.error) throw new Error(s.error || `HTTP ${r.status}`);
     render(s);
   } catch (e) {
-    $("problems").replaceChildren(el("p", "⚠️ No se pudo leer el estado: " + e, "err"));
+    if (my === inflight) showProblem("No se pudieron cargar los datos: " + e.message);
   }
 }
 $("hours").onchange = refresh;
+updateNotifyButton();
+initMap();
 refresh();
 setInterval(refresh, 60000);
 </script>

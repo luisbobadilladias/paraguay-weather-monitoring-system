@@ -5,18 +5,16 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
-from weatheralert.config import Config
+from weatheralert.config import TIMEZONE, Config
 from weatheralert.geo import compass_es
-from weatheralert.models import Alert, AlertType, Evaluation, Severity
-from weatheralert.obsdb import Observation, StationMeta
-from weatheralert.sources.dmh import DmhReading
-from weatheralert.sources.dmh_emas import EmasReading
-from weatheralert.sources.glm import GlmReading, WindowStats
-from weatheralert.sources.metar import KT_TO_KMH, MetarReading
+from weatheralert.models import Alert, AlertType, Evaluation, Observation, Severity, StationMeta
+from weatheralert.sources.glm import WindowStats
 from weatheralert.sources.openmeteo import ForecastHour, ForecastReading
 
 HAIL_CODES = {96, 99}
+TZ = ZoneInfo(TIMEZONE)
 
 
 # --------------------------------------------------------------------------- RISK (forecast)
@@ -71,7 +69,7 @@ def evaluate_forecast(reading: ForecastReading, cfg: Config) -> Evaluation:
         alert=Alert(
             key=AlertType.RISK,
             severity=Severity.SEVERE if severe else Severity.WARNING,
-            title="🌩️ Riesgo de tormenta hoy",
+            title="🌩️ Riesgo de tormenta",
             message=f"{span}: " + ", ".join(details),
             data={"hours": [h.time.isoformat() for h in hours]},
         ),
@@ -99,7 +97,6 @@ def evaluate_glm(cur: WindowStats, prev: WindowStats, cfg: Config) -> Evaluation
     n_severe = cur.count(g.severe_radius_km)
     n_outer = cur.count(max(g.rings_km))
     rising, closer = glm_trend(cur, prev, cfg)
-    # "Active" = storm still in the alert ring, regardless of trend (drives all-clear).
     active = n_alert >= g.min_flashes or n_severe >= 1
 
     severity: Severity | None = None
@@ -131,61 +128,11 @@ def evaluate_glm(cur: WindowStats, prev: WindowStats, cfg: Config) -> Evaluation
             title="⚡ Tormenta eléctrica cerca" if severity < Severity.SEVERE else "⚡ Rayos muy cerca",
             message=message,
             data={
-                "counts": {f"{k:g}": v for k, v in cur.counts.items()},
-                "prev_counts": {f"{k:g}": v for k, v in prev.counts.items()},
                 "nearest_km": cur.nearest_km,
                 "prev_nearest_km": prev.nearest_km,
                 "rising": rising,
                 "closer": closer,
             },
-        ),
-    )
-
-
-def evaluate_glm_reading(reading: GlmReading, cfg: Config) -> Evaluation:
-    if reading.stale:
-        return Evaluation(key=AlertType.APPROACHING, active=False)
-    return evaluate_glm(reading.current, reading.previous, cfg)
-
-
-# --------------------------------------------------------------------------- NOW (METAR)
-
-_FLAG_ES = {
-    "TS": "tormenta eléctrica",
-    "VCTS": "tormenta en las cercanías",
-    "+RA": "lluvia fuerte",
-    "GR": "granizo",
-    "GS": "granizo pequeño",
-    "SQ": "turbonada",
-}
-
-
-def evaluate_metar(reading: MetarReading, cfg: Config) -> Evaluation:
-    flags = reading.flags
-    if not flags:
-        return Evaluation(key=AlertType.NOW, active=False)
-
-    gust = reading.gust_kt or 0
-    if "GR" in flags or "SQ" in flags or gust >= cfg.metar.severe_gust_kt:
-        severity = Severity.SEVERE
-    elif any(f in flags for f in ("TS", "+RA", "GS", "GUST")):
-        severity = Severity.WARNING
-    else:
-        severity = Severity.INFO  # VCTS only
-
-    parts = [_FLAG_ES[f] for f in flags if f in _FLAG_ES]
-    if "GUST" in flags:
-        parts.append(f"ráfagas {gust} kt ({gust * KT_TO_KMH:.0f} km/h)")
-    text = ", ".join(parts)
-    return Evaluation(
-        key=AlertType.NOW,
-        active=True,
-        alert=Alert(
-            key=AlertType.NOW,
-            severity=severity,
-            title="⛈️ Tiempo severo ahora",
-            message=f"{reading.station} {reading.obs_time:%H:%M}Z: {text[:1].upper()}{text[1:]}",
-            data={"raw": reading.raw, "flags": flags},
         ),
     )
 
@@ -272,12 +219,15 @@ def max_stations_within(events: Sequence[StationEvent], window: timedelta) -> in
     return best
 
 
-def evaluate_emas(reading: EmasReading, cfg: Config, now: datetime) -> Evaluation:
+def evaluate_emas(
+    stations: Sequence[StationMeta], series: dict[str, list[Observation]], cfg: Config, now: datetime
+) -> Evaluation:
+    """`stations`: the fresh stations within the radius of the point, with dist_km set."""
     e = cfg.emas
     since = now - timedelta(minutes=e.max_age_minutes)
     events: list[StationEvent] = []
-    for st in reading.fresh:
-        events += station_events(st.meta, reading.series.get(st.meta.code, []), cfg, since)
+    for st in stations:
+        events += station_events(st, series.get(st.code, []), cfg, since)
     if not events:
         return Evaluation(key=AlertType.NOW, active=False)
 
@@ -300,7 +250,7 @@ def evaluate_emas(reading: EmasReading, cfg: Config, now: datetime) -> Evaluatio
         worst = max(xs, key=lambda x: (x.severity, x.obs_time))
         same_time = [x.text for x in xs if x.obs_time == worst.obs_time]
         st = worst.station
-        clauses.append(f"{st.short_name} ({st.dist_km:.0f} km) {worst.obs_time:%H:%M}Z: " + "; ".join(same_time))
+        clauses.append(f"{st.short_name} ({st.dist_km:.0f} km) {worst.obs_time.astimezone(TZ):%H:%M}: " + "; ".join(same_time))
     prefix = f"{n_stations} estaciones a la vez — " if multi else ""
     return Evaluation(
         key=AlertType.NOW,
@@ -310,61 +260,6 @@ def evaluate_emas(reading: EmasReading, cfg: Config, now: datetime) -> Evaluatio
             severity=severity,
             title="⛈️ Tiempo severo ahora",
             message="EMAs DMH: " + prefix + " · ".join(clauses),
-            data={
-                "events": [
-                    {"station": x.station.code, "t": x.obs_time.isoformat(), "kind": x.kind, "severity": x.severity.label}
-                    for x in events
-                ],
-                "multi_station": n_stations,
-            },
+            data={"multi_station": n_stations},
         ),
-    )
-
-
-# --------------------------------------------------------------------------- OFFICIAL (DMH)
-
-
-def evaluate_dmh(reading: DmhReading, cfg: Config) -> list[Evaluation]:
-    out = []
-    for b in reading.relevant:
-        key = f"{AlertType.OFFICIAL}:{b.kind}"
-        out.append(
-            Evaluation(
-                key=key,
-                active=True,
-                alert=Alert(
-                    key=key,
-                    severity=Severity.WARNING,
-                    title="📢 DMH: aviso meteorológico" if b.kind == "aviso" else "📢 DMH: boletín especial",
-                    message=f"{b.phenomenon or b.text[:200]} ({' '.join(filter(None, [b.date, b.issued]))})",
-                    dedupe_id=b.id,
-                    data={"url": b.url},
-                ),
-            )
-        )
-    return out
-
-
-# --------------------------------------------------------------------------- system
-
-
-def source_down_alert(source: str, failures: int, last_error: str) -> Alert:
-    return Alert(
-        key=f"{AlertType.SOURCE_DOWN}:{source}",
-        severity=Severity.INFO,
-        title=f"weatheralert: fuente {source} caída",
-        message=f"{failures} ejecuciones seguidas con error: {last_error[:160]}",
-        dedupe_id="down",
-        low_priority=True,
-    )
-
-
-def all_clear_alert(key: str, minutes: int) -> Alert:
-    label = {AlertType.APPROACHING: "tormenta eléctrica", AlertType.NOW: "tiempo severo"}.get(key, key)
-    return Alert(
-        key=f"{key}:CLEAR",
-        severity=Severity.INFO,
-        title="✅ Fin de alerta",
-        message=f"Sin {label} en los últimos {minutes} min. Todo despejado.",
-        clears=key,
     )

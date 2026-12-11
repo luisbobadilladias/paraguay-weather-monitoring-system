@@ -1,19 +1,20 @@
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime
 from zoneinfo import ZoneInfo
 
 import pytest
 
 from weatheralert import rules
 from weatheralert.config import Config
-from weatheralert.models import AlertType, Severity
-from weatheralert.sources import dmh, metar, openmeteo
+from weatheralert.models import Severity
+from weatheralert.sources import openmeteo
 from weatheralert.sources.glm import WindowStats
 
-from conftest import FIXTURES, load_json
+from conftest import load_json
 
 TZ = ZoneInfo("America/Asuncion")
+NOW = datetime(2026, 12, 9, 1, tzinfo=UTC)
 
 
 # --------------------------------------------------------------------------- forecast
@@ -62,66 +63,7 @@ def test_forecast_only_looks_at_risk_window(cfg: Config) -> None:
     assert alert is not None and "A las 13h" in alert.message and "80 km/h" in alert.message
 
 
-# --------------------------------------------------------------------------- METAR
-
-
-def _metar_item(raw: str, wx: str | None = None, gust: int | None = None, age_min: int = 10) -> dict:
-    return {
-        "icaoId": "SGAS",
-        "obsTime": int((datetime(2026, 12, 9, 1, tzinfo=UTC) - timedelta(minutes=age_min)).timestamp()),
-        "rawOb": raw,
-        "wxString": wx,
-        "wgst": gust,
-        "wspd": 10,
-    }
-
-
-NOW = datetime(2026, 12, 9, 1, tzinfo=UTC)
-
-
-def test_metar_recorded_speci_tsra_with_gusts(cfg: Config) -> None:
-    item = load_json("metar_sgas_2026-12-09.json")[0]  # SPECI ... 07025G40KT 6000 TSRA ...
-    obs = datetime.fromtimestamp(item["obsTime"], UTC)
-    r = metar.parse(item, cfg, obs + timedelta(minutes=5))
-    assert r.flags == ["TS", "GUST"]
-    alert = rules.evaluate_metar(r, cfg).alert
-    assert alert is not None and alert.severity == Severity.WARNING
-    assert alert.message == "SGAS 00:56Z: Tormenta eléctrica, ráfagas 40 kt (74 km/h)"
-
-
-@pytest.mark.parametrize(
-    ("raw", "wx", "gust", "flags", "severity"),
-    [
-        ("SGAS 090100Z 18010KT 9999 VCTS SCT030CB 30/20 Q1005", "VCTS", None, ["VCTS"], Severity.INFO),
-        ("SGAS 090100Z 18010KT 3000 +TSRAGR BKN010CB 22/20 Q1005", "+TSRAGR", None, ["TS", "+RA", "GR"], Severity.SEVERE),
-        ("SGAS 090100Z 18010KT 4000 +RA BKN010 22/20 Q1005", "+RA", None, ["+RA"], Severity.WARNING),
-        ("SGAS 090100Z 18030G55KT 9999 SQ SCT030 25/20 Q1005", "SQ", 55, ["SQ", "GUST"], Severity.SEVERE),
-        ("SGAS 090100Z 18010KT 9999 TSGS SCT030CB 25/20 Q1005", "TSGS", None, ["TS", "GS"], Severity.WARNING),
-        ("SGAS 090100Z 18010KT 9999 -RA SCT030 25/20 Q1005", "-RA", None, [], None),
-        ("SGAS 090100Z 18012G25KT 9999 SCT030 25/20 Q1005 RETS", None, 25, [], None),
-    ],
-)
-def test_metar_flags(cfg: Config, raw, wx, gust, flags, severity) -> None:
-    r = metar.parse(_metar_item(raw, wx, gust), cfg, NOW)
-    assert r.flags == flags
-    alert = rules.evaluate_metar(r, cfg).alert
-    assert (alert.severity if alert else None) == severity
-
-
-def test_metar_parses_raw_when_wxstring_missing(cfg: Config) -> None:
-    raw = "METAR SGAS 090100Z 22035G48KT 2000 +TSRA BKN008CB 20/19 Q1004 RMK VCSH"
-    r = metar.parse(_metar_item(raw, wx=None, gust=None), cfg, NOW)
-    assert r.wx_tokens == ["+TSRA"]
-    assert r.gust_kt == 48
-    assert r.flags == ["TS", "+RA", "GUST"]
-
-
-def test_metar_stale_observation_has_no_flags(cfg: Config) -> None:
-    r = metar.parse(_metar_item("SGAS 090100Z 18010KT 9999 TS SCT030CB", "TS", age_min=200), cfg, NOW)
-    assert r.stale and r.flags == []
-
-
-# --------------------------------------------------------------------------- GLM thresholds
+# --------------------------------------------------------------------------- GLM
 
 
 def _stats(c20: int, c50: int, c100: int, nearest: float | None, bearing: float = 270) -> WindowStats:
@@ -151,29 +93,3 @@ def test_glm_overhead_is_severe_without_trend(cfg: Config) -> None:
     ev = rules.evaluate_glm(_stats(5, 20, 60, 3), _stats(8, 30, 80, 2), cfg)
     assert ev.alert and ev.alert.severity == Severity.SEVERE
     assert "tormenta sobre la zona" in ev.alert.message
-
-
-# --------------------------------------------------------------------------- DMH
-
-
-def test_dmh_aviso_mentioning_central(cfg: Config) -> None:
-    html = (FIXTURES / "dmh_aviso_central.html").read_text()
-    [b] = dmh.parse_page(html, "https://www.meteorologia.gov.py/avisos/", cfg.dmh.keywords)
-    assert b.kind == "aviso" and b.mentions_home
-    assert b.date == "08/12/2026" and b.issued == "21:15:02"
-    assert b.phenomenon.startswith("Tormentas eléctricas fuertes")
-    [ev] = rules.evaluate_dmh(dmh.DmhReading([b]), cfg)
-    assert ev.alert and ev.alert.dedupe_id == b.id and ev.key == f"{AlertType.OFFICIAL}:aviso"
-
-
-def test_dmh_aviso_elsewhere_is_ignored(cfg: Config) -> None:
-    html = (FIXTURES / "dmh_aviso_central.html").read_text()
-    html = html.replace("Presidente Hayes, Central, Cordillera, Paraguarí y Asunción", "Alto Paraguay, Boquerón")
-    [b] = dmh.parse_page(html, "u", cfg.dmh.keywords)
-    assert not b.mentions_home
-    assert rules.evaluate_dmh(dmh.DmhReading([b]), cfg) == []
-
-
-def test_dmh_unknown_layout_raises(cfg: Config) -> None:
-    with pytest.raises(ValueError):
-        dmh.parse_page("<html><body><p>Mantenimiento</p></body></html>", "u", cfg.dmh.keywords)

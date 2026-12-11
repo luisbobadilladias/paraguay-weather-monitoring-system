@@ -1,4 +1,4 @@
-"""Open-Meteo forecast API (free, no key, CC BY 4.0). https://open-meteo.com/en/docs"""
+"""Open-Meteo forecast API (free for non-commercial use, no key, CC BY 4.0). https://open-meteo.com/en/docs"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 
-from weatheralert.config import Config
+from weatheralert.config import TIMEZONE, OpenMeteoConfig
 from weatheralert.sources import http_get
 
 HOURLY_VARS = ["cape", "lifted_index", "wind_gusts_10m", "precipitation", "weather_code"]
@@ -30,15 +30,13 @@ class ForecastReading:
 
     def summary(self) -> str:
         if not self.hours:
-            return "no hourly data"
-        first = self.hours[0]
+            return "sin datos horarios"
         mx = lambda vals: max((v for v in vals if v is not None), default=None)  # noqa: E731
         return (
-            f"{len(self.hours)} h from {first.time:%H:%M}: "
-            f"max CAPE {mx(h.cape for h in self.hours)} J/kg, "
-            f"max gust {mx(h.gust_kmh for h in self.hours)} km/h, "
-            f"max precip {mx(h.precip_mm for h in self.hours)} mm/h, "
-            f"max WMO code {mx(h.weather_code for h in self.hours)}"
+            f"{len(self.hours)} h desde las {self.hours[0].time:%H:%M}: "
+            f"CAPE máx {mx(h.cape for h in self.hours)} J/kg, "
+            f"ráfaga máx {mx(h.gust_kmh for h in self.hours)} km/h, "
+            f"lluvia máx {mx(h.precip_mm for h in self.hours)} mm/h"
         )
 
 
@@ -72,15 +70,15 @@ def parse(payload: dict, tz: ZoneInfo) -> ForecastReading:
     return ForecastReading(hours=hours)
 
 
-def fetch(cfg: Config, client: httpx.Client) -> ForecastReading:
+def fetch(om: OpenMeteoConfig, client: httpx.Client, lat: float, lon: float) -> ForecastReading:
     params = {
-        "latitude": cfg.location.lat,
-        "longitude": cfg.location.lon,
+        "latitude": round(lat, 4),
+        "longitude": round(lon, 4),
         "hourly": ",".join(HOURLY_VARS),
-        "timezone": cfg.location.timezone,
-        "forecast_hours": cfg.openmeteo.forecast_hours,  # starts at the current hour
+        "timezone": TIMEZONE,
+        "forecast_hours": om.forecast_hours,  # starts at the current hour
         "wind_speed_unit": "kmh",
         "precipitation_unit": "mm",
     }
-    resp = http_get(client, cfg.openmeteo.url, params=params)
-    return parse(resp.json(), ZoneInfo(cfg.location.timezone))
+    resp = http_get(client, om.url, params=params)
+    return parse(resp.json(), ZoneInfo(TIMEZONE))
